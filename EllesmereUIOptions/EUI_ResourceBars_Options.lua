@@ -587,6 +587,7 @@ initFrame:SetScript("OnEvent", function(self)
         else
             local percentText = tostring(pct) .. ((c.showPercent == false) and "" or "%")
             local curStr = ns.AbbreviateNumbers(math.floor(mx * pct / 100))
+            fmt = ns.PowerTextFormat(fmt, ptype)
             if fmt == "smart" then
                 local isPercent = EllesmereUI.IsSmartPowerPercent and EllesmereUI.IsSmartPowerPercent(ptype)
                 txt = isPercent and percentText or curStr

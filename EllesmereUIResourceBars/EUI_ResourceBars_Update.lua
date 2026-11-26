@@ -92,6 +92,15 @@ end
 function ns.PowerRegenText(rate)
     return format("%.0f/s", rate)
 end
+-- Rage and energy regen reads oddly (a druid in Bear or Cat Form), so their
+-- "| Regen" formats quietly show the value alone. On ns for the options preview.
+function ns.PowerTextFormat(fmt, ptype)
+    if ptype == PT.RAGE or ptype == PT.ENERGY then
+        if fmt == "curregen" then return "curpp" end
+        if fmt == "curmaxregen" then return "curmaxpp" end
+    end
+    return fmt
+end
 EllesmereUI.RegisterNumberFormatCallback(function() I.UpdateHealthBar() end)
 local function UpdateHealthBar()
     if not healthBar or not healthBar:IsShown() then return end
@@ -496,7 +505,7 @@ local function UpdatePrimaryBar()
     primaryBar:SetValue(cur)
 
     if pp.textFormat ~= "none" and not _G._ERB_TextHiddenByForm(pp) then
-        local fmt = pp.textFormat
+        local fmt = ns.PowerTextFormat(pp.textFormat, cachedPrimary)
         -- A secret rate cannot be compared: rebuild and drop the stamps.
         local regen, txClean = nil, vmClean
         if fmt == "curregen" or fmt == "curmaxregen" then
