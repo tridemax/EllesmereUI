@@ -3119,9 +3119,10 @@ local function BuildNameplatePreview(parent, parentW, mode)
                     ns.HidePipDecor(CP.pips[i])
                 end
                 local cpScale = DBVal("classPowerScale") or defaults.classPowerScale
-                local cpYOff  = DBVal("classPowerYOffset") or defaults.classPowerYOffset
                 local cpXOff  = DBVal("classPowerXOffset") or defaults.classPowerXOffset
                 local cpPos   = DBVal("classPowerPos") or defaults.classPowerPos
+                local cpGapB  = (cpPos ~= "top") and ns.CP_BOTTOM_GAP or 0
+                local cpYOff  = (DBVal("classPowerYOffset") or defaults.classPowerYOffset) + cpGapB
                 local scaledH = Snap(CP.PIP_H * cpScale)
                 local barW    = Snap(CP.PIP_W * cpScale * 6)
 
@@ -3154,7 +3155,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
                 if cpPos ~= "top" then
                     cpExtraH = scaledH
                 end
-                if cpYReal then CP.ShowBadge(cpEdgeIn, cpDirIn, cpCenterX + cpXOff, cpYReal) end
+                if cpYReal then CP.ShowBadge(cpEdgeIn, cpDirIn, cpCenterX + cpXOff, cpYReal - cpGapB) end
             elseif cpMax <= 0 then
                 for i = 1, CP.MAX_POSSIBLE do
                     CP.pips[i]:Hide()
@@ -3166,9 +3167,10 @@ local function BuildNameplatePreview(parent, parentW, mode)
             else
                 CP.bar:Hide()
                 local cpScale = DBVal("classPowerScale") or defaults.classPowerScale
-                local cpYOff  = DBVal("classPowerYOffset") or defaults.classPowerYOffset
                 local cpXOff  = DBVal("classPowerXOffset") or defaults.classPowerXOffset
                 local cpPos   = DBVal("classPowerPos") or defaults.classPowerPos
+                local cpGapB  = (cpPos ~= "top") and ns.CP_BOTTOM_GAP or 0
+                local cpYOff  = (DBVal("classPowerYOffset") or defaults.classPowerYOffset) + cpGapB
                 local cpGap   = DBVal("classPowerGap") or defaults.classPowerGap
                 local cpShape     = DBVal("classPowerShape") or defaults.classPowerShape
                 local cpBorderOn  = DBVal("classPowerBorder") == true
@@ -3294,10 +3296,12 @@ local function BuildNameplatePreview(parent, parentW, mode)
                     e:SetPoint(leftAnchor, anchorFrame, anchorRelPoint,
                         Snap(cpXOff - eW / 2 + (DBVal("classPowerEnergyXOffset") or defaults.classPowerEnergyXOffset)),
                         Snap(yDir * eEdge + (DBVal("classPowerEnergyYOffset") or defaults.classPowerEnergyYOffset)))
+                    local ePct = 65
                     e:SetMinMaxValues(0, 100)
-                    e:SetValue(65)
+                    e:SetValue(ePct)
                     e:SetStatusBarColor(cpColor[1], cpColor[2], cpColor[3], 1)
                     e._bg:SetColorTexture(cpBgCol.r, cpBgCol.g, cpBgCol.b, cpBgCol.a)
+                    ns.CP_LayoutEnergySegments(e, eW, 1 / pf:GetEffectiveScale(), cpColor, ePct / 100)
                     e:Show()
                 else
                     CP.HideEnergy()
@@ -3307,7 +3311,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
                 if cpPos ~= "top" then
                     cpExtraH = scaledH + eH + eGap
                 end
-                if cpYReal then CP.ShowBadge(cpEdgeIn, cpDirIn, cpCenterX + cpXOff, cpYReal) end
+                if cpYReal then CP.ShowBadge(cpEdgeIn, cpDirIn, cpCenterX + cpXOff, cpYReal - cpGapB) end
             end
         else
             for i = 1, CP.MAX_POSSIBLE do

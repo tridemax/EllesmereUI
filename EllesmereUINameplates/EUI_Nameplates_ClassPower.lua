@@ -46,6 +46,10 @@ local classPowerType     -- Enum.PowerType value for the player's class resource
 local classPowerMax = 0  -- max pips for the resource
 local classPowerFormReq  -- required GetShapeshiftFormID() value, or nil if no form check needed
 local CP_PIP_W, CP_PIP_H, CP_PIP_GAP = 8, 3, 2  -- pip geometry
+-- Below the bar: room kept between it and the resource, on top of the Y offset.
+-- On ns for the options preview.
+local CP_BOTTOM_GAP = 2
+ns.CP_BOTTOM_GAP = CP_BOTTOM_GAP
 
 -- Optional pip shapes. Rectangle (default) and square are plain boxes (no mask); the rest are
 -- carved from a square fill by a portrait-set mask with a matching border texture (same shape
@@ -279,7 +283,88 @@ function ns.CP_HideEnergyBar(plate)
     if plate._cpEnergy then plate._cpEnergy:Hide() end
 end
 
-function ns.CP_UpdateEnergyBar(plate, anchorFrame, anchorRelPoint, leftAnchor, x, y, w, h, color, bgCol)
+-- Energy segments: a darker line every 20%, each full 20% drawn brighter. Energy
+-- can be secret, so per-segment step curves turn its percent into highlight alpha.
+local CP_ENERGY_SEGMENTS = 5
+local energySegCurves
+
+-- The fill at which segment i is full; just under the edge, as the percent is a float.
+local function SegmentFullAt(i) return i / CP_ENERGY_SEGMENTS - 0.001 end
+
+local function PaintEnergySegments(bar)
+    local seg = bar._seg
+    if not seg then return end
+    if not energySegCurves then
+        energySegCurves = {}
+        for i = 1, CP_ENERGY_SEGMENTS do
+            local curve = C_CurveUtil.CreateCurve()
+            curve:SetType(Enum.LuaCurveType.Step)
+            curve:AddPoint(0, 0)
+            curve:AddPoint(SegmentFullAt(i), 1)
+            energySegCurves[i] = curve
+        end
+    end
+    local energy = Enum.PowerType.Energy
+    for i = 1, CP_ENERGY_SEGMENTS do
+        local a = UnitPowerPercent("player", energy, true, energySegCurves[i])
+        if type(a) == "nil" then a = 0 end
+        seg.hl[i]:SetAlpha(a)
+    end
+end
+
+-- Segments over an energy StatusBar w wide (onePx: a physical pixel in its
+-- coordinates) in color c. pct (0 to 1): the preview's fill; nil reads the player's energy.
+function ns.CP_LayoutEnergySegments(bar, w, onePx, c, pct)
+    local n = CP_ENERGY_SEGMENTS
+    local seg = bar._seg
+    if not seg then
+        seg = { hl = {}, line = {} }
+        for i = 1, n do
+            local t = bar:CreateTexture(nil, "ARTWORK", nil, 1)
+            t:SetTexture(ns.CP_SHAPE.WHITE)
+            seg.hl[i] = t
+            if i < n then
+                local l = bar:CreateTexture(nil, "OVERLAY")
+                l:SetTexture(ns.CP_SHAPE.WHITE)
+                seg.line[i] = l
+            end
+        end
+        bar._seg = seg
+    end
+    -- Laid out again only when the size or color changes: every power update relays the plate.
+    local r, g, b = c[1], c[2], c[3]
+    if seg.w ~= w or seg.px ~= onePx or seg.r ~= r or seg.g ~= g or seg.b ~= b then
+        seg.w, seg.px, seg.r, seg.g, seg.b = w, onePx, r, g, b
+        local hr, hg, hb = r + (1 - r) * 0.35, g + (1 - g) * 0.35, b + (1 - b) * 0.35
+        local dr, dg, db = EllesmereUI.DarkenColor(r, g, b, 0.55)
+        -- The lines sit between the segments, which share the rest of the width equally.
+        local inner = w - (n - 1) * onePx
+        local x0 = 0
+        for i = 1, n do
+            local x1 = math.floor(inner * i / n / onePx + 0.5) * onePx + (i - 1) * onePx
+            local t = seg.hl[i]
+            t:ClearAllPoints()
+            t:SetPoint("TOPLEFT", bar, "TOPLEFT", x0, 0)
+            t:SetPoint("BOTTOMRIGHT", bar, "BOTTOMLEFT", x1, 0)
+            t:SetVertexColor(hr, hg, hb, 1)
+            local l = seg.line[i]
+            if l then
+                l:ClearAllPoints()
+                l:SetPoint("TOPLEFT", bar, "TOPLEFT", x1, 0)
+                l:SetPoint("BOTTOMRIGHT", bar, "BOTTOMLEFT", x1 + onePx, 0)
+                l:SetVertexColor(dr, dg, db, 1)
+            end
+            x0 = x1 + onePx
+        end
+    end
+    if pct then
+        for i = 1, n do seg.hl[i]:SetAlpha(pct >= SegmentFullAt(i) and 1 or 0) end
+    else
+        PaintEnergySegments(bar)
+    end
+end
+
+function ns.CP_UpdateEnergyBar(plate, anchorFrame, anchorRelPoint, leftAnchor, x, y, w, h, color, bgCol, onePx)
     local bar = plate._cpEnergy
     if not bar then
         bar = CreateFrame("StatusBar", nil, plate)
@@ -298,16 +383,18 @@ function ns.CP_UpdateEnergyBar(plate, anchorFrame, anchorRelPoint, leftAnchor, x
     bar:SetValue(UnitPower("player", energy))
     bar:SetStatusBarColor(color[1], color[2], color[3], 1)
     bar._bg:SetColorTexture(bgCol.r, bgCol.g, bgCol.b, bgCol.a)
+    ns.CP_LayoutEnergySegments(bar, w, onePx, color)
     bar:SetAlpha(ns.CP_EnergyFullAlpha())
     bar:Show()
 end
 
--- UNIT_POWER_FREQUENT path: value and Hide When Full only, no relayout.
+-- UNIT_POWER_FREQUENT path: value, segment highlights and Hide When Full only, no relayout.
 function ns.CP_RefreshEnergyValue()
     local tp = ns._cachedTargetPlate
     local bar = tp and tp._cpEnergy
     if not (bar and bar:IsShown()) then return end
     bar:SetValue(UnitPower("player", Enum.PowerType.Energy))
+    PaintEnergySegments(bar)
     bar:SetAlpha(ns.CP_EnergyFullAlpha())
 end
 
@@ -331,6 +418,7 @@ local function UpdateClassPowerOnPlate(plate)
     local cpXOff = ns.GetClassPowerXOffset()
     local cpPos = ns.GetClassPowerPos()
     local bgCol = ns.GetClassPowerBgColor()
+    if cpPos ~= "top" then cpYOff = cpYOff + CP_BOTTOM_GAP end
 
     -- Determine anchor: top or bottom of health bar, with cast bar avoidance
     local anchorPoint, anchorRelPoint, anchorFrame, yDir
@@ -754,7 +842,7 @@ local function UpdateClassPowerOnPlate(plate)
         local eEdge = eInner and cpYOff or (cpYOff + scaledH + eGap)
         ns.CP_UpdateEnergyBar(plate, anchorFrame, anchorRelPoint, leftAnchor,
             cpXOff - eHalf + ns.GetClassPowerEnergyXOffset(),
-            yDir * eEdge + ns.GetClassPowerEnergyYOffset(), eW, eH, cpColor, bgCol)
+            yDir * eEdge + ns.GetClassPowerEnergyYOffset(), eW, eH, cpColor, bgCol, onePx)
     else
         ns.CP_HideEnergyBar(plate)
     end
