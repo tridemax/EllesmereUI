@@ -282,6 +282,13 @@ do
         return live ~= 0 and specID == live
     end
 
+    --- Forever druid who has not learned Cat Form (768): no combo points yet,
+    --- so the class resource options stay locked. False everywhere else.
+    function EllesmereUI.ForeverDruidLacksCat()
+        if not EllesmereUI.IS_FOREVER or PlayerClass() ~= "DRUID" then return false end
+        return not C_SpellBook.IsSpellKnown(768)
+    end
+
     --- Forever only (callers gate): class tokens in SPEC_DATA order; a Forever
     --- class's retail spec IDs in class order (shared tables, read only); the
     --- class owning a retail spec ID of ANY class or a Forever spec ID; the
@@ -355,7 +362,7 @@ do
 
         -- Build or reuse the popup
         if not specPopup then
-            local FONT = EllesmereUI._font or ("Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.ttf")
+            local FONT = EllesmereUI._font or ("Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf")
             local COL_W = 165
             local COL_GAP = 12
             local CONTENT_LEFT = 41
@@ -771,7 +778,7 @@ do
         end
 
         -- Populate columns
-        local FONT = EllesmereUI._font or ("Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.ttf")
+        local FONT = EllesmereUI._font or ("Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf")
         local CLASS_H = specPopup._CLASS_H
         local CLASS_PAD_TOP = specPopup._CLASS_PAD_TOP
         local CLASS_PAD_BOT = specPopup._CLASS_PAD_BOT
@@ -1041,7 +1048,7 @@ do
                 local v = lockedOnSpecs[id]
                 return v ~= nil and v ~= false
             end
-            -- Label in the class colour at the given alpha.
+            -- Label in the class color at the given alpha.
             local function Tint(row, a)
                 local c = row._fvClr
                 if c then row._lbl:SetTextColor(c.r, c.g, c.b, a) else row._lbl:SetTextColor(1, 1, 1, a) end
@@ -1169,7 +1176,7 @@ do
 
                 local presetList = allPresetKeysFn()
                 local mH = 4
-                local ITEM_FONT = EllesmereUI._font or ("Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.ttf")
+                local ITEM_FONT = EllesmereUI._font or ("Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf")
 
                 for idx, entry in ipairs(presetList) do
                     local itm = items[idx]

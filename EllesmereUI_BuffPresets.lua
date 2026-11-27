@@ -587,14 +587,17 @@ if EllesmereUI.IS_FOREVER == true then
         fort = { names = { 1243, 21562 },
             single = { 1243, 1244, 1245, 2791, 10937, 10938 }, group = { 21562, 21564 },
             ids = { 1243, 1244, 1245, 2791, 10937, 10938, 10939, 10940, 13864, 23947, 23948,
-                    21562, 21564, 450086 } },
+                    21562, 21564, 450086 },
+            amounts = { [1243] = 4, [1244] = 10, [1245] = 26, [2791] = 42, [10937] = 56, [10938] = 70,
+                        [13864] = 3, [23947] = 43, [23948] = 54, [21562] = 56, [21564] = 70, [450086] = 43 } },
         mark = { names = { 1126, 21849 },
             single = { 1126, 5232, 6756, 5234, 8907, 9884, 9885 }, group = { 21849, 21850 },
             ids = { 1126, 5232, 5234, 5286, 5287, 6756, 8907, 8908, 9884, 9885, 16878, 24752,
                     364163, 1291335, 1310503, 21849, 21850 } },
         spirit = { names = { 14752, 27681 },
             single = { 14752, 14818, 14819, 27841 }, group = { 27681 },
-            ids = { 14752, 14818, 14819, 16875, 27841, 27681 } },
+            ids = { 14752, 14818, 14819, 16875, 27841, 27681 },
+            amounts = { [14752] = 17, [14818] = 23, [14819] = 33, [16875] = 40, [27841] = 40, [27681] = 40 } },
         thorns = { names = { 467 },
             single = { 467, 782, 1075, 8914, 9756, 9910 }, group = {},
             ids = { 467, 782, 1075, 8914, 9756, 9910, 15438, 16877, 21335, 21337, 22128, 22351, 22696,
@@ -706,6 +709,54 @@ if EllesmereUI.IS_FOREVER == true then
         DRUID   = { 6807 },     -- Maul
         HUNTER  = { 2973 },     -- Raptor Strike
     }
+end
+
+-- The one lookup of those attacks for the readers that need one (the Swing
+-- Timer swipes on Cooldown Manager icons and on action buttons, the Bar Glows
+-- swing window). Defined on every client (no attack off WoW Forever), so a
+-- module's stale-parent guard can list it.
+--   EllesmereUI.ForeverNextSwingNames() -> the player class's attack names,
+--     nil while a name has not loaded (asked again on the next call), false
+--     for a class with none. The list is shared: never modify it.
+--   EllesmereUI.ForeverNextSwingOf(spellID) -> the swing type the spell rides
+--     (Enum.PlayerSwingType.MainHand) when it is one of those attacks, any rank
+--     (matched by name), else false.
+do
+    local names        -- the list; false = none; nil = not built yet
+    local nameSet = {}
+    local bySid = {}   -- [spellID] = swing type, or false
+    local function Names()
+        if names ~= nil then return names end
+        local _, class = UnitClass("player")
+        local ids = EllesmereUI.FOREVER_NEXT_SWING and EllesmereUI.FOREVER_NEXT_SWING[class]
+        if not ids then
+            names = false
+            return false
+        end
+        local list = {}
+        for i = 1, #ids do
+            local n = EllesmereUI.PlainString(C_Spell.GetSpellName(ids[i]))
+            if not n then return nil end
+            list[i] = n
+        end
+        for i = 1, #list do nameSet[list[i]] = true end
+        names = list
+        return list
+    end
+    EllesmereUI.ForeverNextSwingNames = Names
+    function EllesmereUI.ForeverNextSwingOf(sid)
+        if type(sid) ~= "number" or issecretvalue(sid) or sid <= 0 then return false end
+        local s = bySid[sid]
+        if s ~= nil then return s end
+        local list = Names()
+        if list == false then return false end
+        local n = EllesmereUI.PlainString(C_Spell.GetSpellName(sid))
+        -- A name not loaded yet is asked again on the next call.
+        if not (list and n) then return false end
+        s = nameSet[n] and Enum.PlayerSwingType.MainHand or false
+        bySid[sid] = s
+        return s
+    end
 end
 
 -- SEASON UPDATE: a potion tier a new season adds joins its family below.

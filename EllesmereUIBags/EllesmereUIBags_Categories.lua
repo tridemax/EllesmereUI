@@ -581,6 +581,9 @@ local ITEM_TYPE_OVERRIDES = {
 
 -- WoW Forever's special bags (ns.SpecialBags) for the running ClassifyAll pass
 local _classifySpecial
+-- Split mode is on for the running ClassifyAll pass; the rebuild is defined below
+local _splitPass = false
+local QueueSetCategoryRebuild
 
 -- A virtual provider's answer, set by AskVirtual inside securecallfunction
 -- (stays false when the provider errors)
@@ -595,14 +598,15 @@ local _asking = false
 -- Classify a single item. Returns category index (1-based) or nil for empty slots.
 -- bag/slot are needed for C_Container.GetContainerItemQuestInfo; quality is
 -- optional (resolved from the link when nil)
-function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality)
+function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, separateReagentBag)
     if not itemLink then return nil end
 
     local cats = self:GetCategories()
 
-    -- Reagent bag items go to the Reagent Bag category while duplicates are not
-    -- merged; merged, they are filed below like any other bag's
-    if bag == 5 and self:ReagentBagSeparate() then
+    -- Reagent bag items go to the Reagent Bag category unless they are filed
+    -- below like any other bag's (CategorizeReagents); a physical sort
+    -- (separateReagentBag) always keeps them there
+    if bag == 5 and (separateReagentBag or not self:CategorizeReagents()) then
         for i, cat in ipairs(cats) do
             if cat.isReagentBag then return i end
         end
@@ -703,6 +707,7 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality)
             local byID = self._setCatIdxBySetID
             local idx = byID and byID[setID]
             if idx then return idx end
+            if _splitPass then QueueSetCategoryRebuild(self) end
             for i, cat in ipairs(cats) do
                 -- Anchor explicitly: children are isSetGear too, and cats order
                 -- can put them first after the anchor is drag-reordered
@@ -747,11 +752,12 @@ end
 
 -- Classify all items and return counts per category + total.
 -- Each item in the array gets a .categoryIndex field set.
+-- Physical sorting can keep the reagent bag in its own category.
 -- Reusable tables for ClassifyAll (wiped each call, avoids per-refresh allocation)
 local _claCounts = {}
 local _claDisabledIdxSet = {}
 
-function CategoryManager:ClassifyAll(items)
+function CategoryManager:ClassifyAll(items, separateReagentBag)
     BuildSetGearLookup()
     _classifySpecial = ns.SpecialBags()
     local cats = self:GetCategories()
@@ -760,7 +766,8 @@ function CategoryManager:ClassifyAll(items)
     -- Refill gated on split mode (no children exist when it's off).
     local setCatIdx = self._setCatIdxBySetID or {}
     wipe(setCatIdx)
-    if BP().bagSplitSetGearBySet then
+    _splitPass = BP().bagSplitSetGearBySet and true or false
+    if _splitPass then
         for i, cat in ipairs(cats) do
             if cat.equipSetID then setCatIdx[cat.equipSetID] = i end
         end
@@ -807,7 +814,8 @@ function CategoryManager:ClassifyAll(items)
             data._isJunk = data._sellOnce or self:IsJunk(data.info.itemID, data.info.quality)
             -- A one-time sale overrides the item's normal category.
             local idx = data._sellOnce and junkIdx
-                or self:ClassifyItem(data.itemLink, data.info.itemID, data.bag, data.slot, data.info.quality)
+                or self:ClassifyItem(data.itemLink, data.info.itemID,
+                    data.bag, data.slot, data.info.quality, separateReagentBag)
             if stampNames then
                 local sid = _setGearLookup[data.bag * 1000 + data.slot]
                 data._setName = sid and _setNames[sid] or nil
@@ -824,6 +832,7 @@ function CategoryManager:ClassifyAll(items)
         end
     end
 
+    _splitPass = false  -- the pass is over: a ClassifyItem call outside one queues no rebuild
     return counts, total
 end
 
@@ -903,8 +912,13 @@ end
 function CategoryManager:AddToGroup(catIndex, groupName)
     local cats = self:GetCategories()
     if not cats[catIndex] or not groupName then return end
+    -- A hand-named or built-in group keeps its name; the new member takes the flag
+    local custom = self:IsGroupNameCustom(groupName)
     cats[catIndex].groupName = groupName
-    self:RegenerateGroupName(groupName)
+    cats[catIndex].groupNameCustom = custom or nil
+    if not custom then
+        self:RegenerateGroupName(groupName)
+    end
     self:SaveState()
 end
 
@@ -959,11 +973,16 @@ function CategoryManager:GroupDisplayName(groupName)
     return groupName
 end
 
--- Check if the group name was manually customized by the user.
+-- Check if the group name was manually customized by the user, or is a
+-- member's built-in group (WoW Forever's Adventure Prep comes from
+-- defaultGroupName alone on a profile the default-groups seed never reached).
 function CategoryManager:IsGroupNameCustom(groupName)
     local cats = self:GetCategories()
     for _, cat in ipairs(cats) do
-        if cat.groupName == groupName and cat.groupNameCustom then return true end
+        if cat.groupName == groupName
+            and (cat.groupNameCustom or cat.defaultGroupName == groupName) then
+            return true
+        end
     end
     return false
 end
@@ -1134,11 +1153,20 @@ function CategoryManager:CanDisableCategory(cat)
         or cat.isSpecialBag or cat.isEquipSet or cat.isVirtual)
 end
 
--- The Reagent Bag holds the reagent bag's items only while duplicates are not
--- merged; merged, they are filed like any other bag's, so one item in two bags
--- shows once. An open item panel pauses merging, so it counts as not merged.
+-- Merging duplicates files the reagent bag's items like any other bag's, so
+-- one item in two bags shows once, and turns the Reagent Bag off
+-- (IsCategoryOff). True while duplicates do not merge: Merge Duplicate Items
+-- is off, or an open item panel pauses merging.
 function CategoryManager:ReagentBagSeparate()
     return BP().bagMergeDuplicates == false or ns.AnyItemPanelOpen()
+end
+
+-- The reagent bag's items are filed into item categories in All Items while
+-- Categorize Reagent Bag Items is on or duplicates merge; otherwise they go to
+-- the Reagent Bag. Filed by the setting alone, the Reagent Bag stays on as a
+-- shortcut to the bag's items.
+function CategoryManager:CategorizeReagents()
+    return BP().bagCategorizeReagents == true or not self:ReagentBagSeparate()
 end
 
 -- A category that is turned off (dc: bagDisabledCategories, nil = none) shows
@@ -1493,6 +1521,17 @@ end -- One-time sale marks
 -- next GetCategories rebuilds split-mode categories from the current sets.
 function CategoryManager:OnEquipmentSetsChanged()
     self._categories = nil
+    self._setCatsRetried = nil
+end
+
+-- Split mode: do the set categories fold into Item Set Gear's section? The bags
+-- fold them unless separated (off by default), the bank keeps them apart unless
+-- that is turned off (on by default, today's bank).
+function CategoryManager:FoldSetChildren(bank)
+    local p = BP()
+    if not p.bagSplitSetGearBySet then return false end
+    if bank then return p.bankSetSectionsSeparate == false end
+    return p.bagSetSectionsSeparate ~= true
 end
 
 -------------------------------------------------------------------------------
@@ -1508,9 +1547,9 @@ end
 --    def.classify  function(itemLink, itemID, bag, slot, quality) -> true to
 --                  claim the item. bag and slot are nil for another character's
 --                  items; quality may be nil. The first claim by order wins.
---  Items the user filed or marked, junk (grey items while the Junk Marker is
---  on) and reagent / special bag items are not offered to providers. A change
---  repaints the bags once, on the next frame. A provider cannot register,
+--  Filed and marked items, junk (grey items while the Junk Marker is on), and
+--  items in separate reagent or special bag categories skip providers. A
+--  change repaints the bags once, on the next frame. A provider cannot register,
 --  unregister or ask for a repaint from inside its own classify call.
 -------------------------------------------------------------------------------
 -- One repaint for every change made in a frame: a request shows a hidden frame
@@ -1534,8 +1573,9 @@ local function QueueRepaint(bagsOnly)
     _repaint:Show()
 end
 
--- The list changed: rebuild it now (the open view re-resolves by key), repaint next.
-local function VirtualChanged(self)
+-- The list changed (a virtual category, or set categories the list missed):
+-- rebuild it now (the open view re-resolves by key), repaint next.
+local function CategoryListChanged(self)
     local bags = _G.EUI_Bags
     if bags and bags.InvalidateSetCategories then
         bags.InvalidateSetCategories()
@@ -1543,6 +1583,23 @@ local function VirtualChanged(self)
         self:OnEquipmentSetsChanged()
     end
     QueueRepaint()
+end
+
+-- A set with no category of its own: the list was built before the sets loaded
+-- (at login). Rebuild next frame, once until the set list changes again (the
+-- flag goes after the rebuild, whose OnEquipmentSetsChanged clears it).
+local _setCatsFix
+QueueSetCategoryRebuild = function(mgr)
+    if mgr._setCatsRetried then return end
+    if not _setCatsFix then
+        _setCatsFix = CreateFrame("Frame")
+        _setCatsFix:SetScript("OnUpdate", function(self)
+            self:Hide()
+            CategoryListChanged(mgr)
+            mgr._setCatsRetried = true
+        end)
+    end
+    _setCatsFix:Show()
 end
 
 local function VirtualBefore(a, b)
@@ -1568,7 +1625,7 @@ function CategoryManager:RegisterVirtualCategory(id, def)
         classify = def.classify,
     }
     table.sort(_virtual, VirtualBefore)
-    VirtualChanged(self)
+    CategoryListChanged(self)
     return true
 end
 
@@ -1579,7 +1636,7 @@ function CategoryManager:UnregisterVirtualCategory(id)
         if rec.id == id then
             table.remove(_virtual, i)
             if #_virtual == 0 then _virtual = nil end
-            VirtualChanged(self)
+            CategoryListChanged(self)
             return true
         end
     end

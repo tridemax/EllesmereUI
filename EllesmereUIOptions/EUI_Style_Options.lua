@@ -720,9 +720,10 @@ local BlizzStyle = {}
 EllesmereUI.BlizzStyle = BlizzStyle
 
 local STYLE_VALUES = { eui = "EllesmereUI Style", blizzard = "Blizzard Style", classic = "Classic WoW UI" }
--- The WoW Forever variant exists on the Forever client only.
+-- The WoW Forever variant exists on the Forever client only. Named as a
+-- style, so a requirement tooltip never reads as the game client.
 if IS_FOREVER then
-    STYLE_VALUES.forever = "WoW Forever"
+    STYLE_VALUES.forever = "WoW Forever Style"
 end
 
 local function SupportsStyle(m, styleKey)
@@ -1051,7 +1052,7 @@ function _G._EUI_BuildStylePage(pageName, parent, yOffset)
     local HERO_H = BTN_TOP + BTN_H + 4
     local hasHero = EllesmereUI.BuildStyleCards ~= nil
     if hasHero and not EllesmereUI._prebuilding then
-        local FONT = EllesmereUI._font or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.ttf"
+        local FONT = EllesmereUI._font or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
         local EG = EllesmereUI.ELLESMERE_GREEN
         local host = CreateFrame("Frame", nil, parent)
         PP.Size(host, parent:GetWidth() - EllesmereUI.CONTENT_PAD * 2, HERO_H)

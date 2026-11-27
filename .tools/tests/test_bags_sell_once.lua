@@ -276,30 +276,54 @@ _openItemPanels.merchant = true; refuse = true; EUI_Bags:SellJunk(); Flush()
 local left = SavedMarks()
 Check(left['carried'] and not left['sold-by-hand'], 'A sweep drops marks of items no longer carried')
 
--- Every Recent Items entry point uses the classification result, per instance.
-local predicates = 0
+-- Recent Items reads the classification result, per instance, in one place
+-- (EUI_Bags.IsRecentEntry), and every Recent Items entry point goes through it.
+local startText = Read('EllesmereUIBags/EUI_Bags_Start.lua')
+local recentFn = assert(startText:match('\n(    function EUI_Bags%.IsRecentEntry%(data%).-\n    end)\n'))
+local recentBags = {_recentItems = {[100] = 1}, _recentCopies = {}}
+assert(loadstring('local EUI_Bags = ...\n' .. recentFn))(recentBags)
+local recentEntry = {info = {itemID = 100}, _isJunk = true}
+Check(not recentBags.IsRecentEntry(recentEntry), 'Recent Items: junk excluded')
+recentEntry._isJunk = false
+Check(recentBags.IsRecentEntry(recentEntry), 'Recent Items: unmarked copy retained')
 for _, path in ipairs({'EUI_Bags_Refresh.lua', 'EllesmereUIBags_Grid.lua', 'EllesmereUIBags_List.lua'}) do
     local text = Read('EllesmereUIBags/' .. path)
-    for line in text:gmatch('[^\n]+') do
-        if line:find('_isJunk', 1, true) then
-            local expr = line:match('if (.-) then') or line:match('show = (.+)')
-            if expr then
-                predicates = predicates + 1
-                local check = assert(loadstring('return function(data, d, EUI_Bags, recentSet) return ' .. expr .. ' end'))()
-                local d = {info={itemID=100}, _isJunk=true}
-                Check(not check(d, d, {_recentItems={[100]=1}}, {[100]=1}), path .. ': junk excluded')
-                d._isJunk = false
-                Check(check(d, d, {_recentItems={[100]=1}}, {[100]=1}), path .. ': unmarked copy retained')
-            end
-        end
-    end
+    Check(text:find('EUI_Bags.IsRecentEntry(', 1, true), path .. ': Recent Items go through IsRecentEntry')
+    Check(not text:find('_recentItems%[') and not text:find('recentSet%['),
+        path .. ': no Recent Items read bypasses IsRecentEntry')
 end
-Check(predicates == 5, 'All five Recent Items filters tested')
+
+-- The reagent bag's items are filed by item category while duplicates merge or
+-- Categorize Reagent Bag Items is on; merging also turns the Reagent Bag off,
+-- the setting alone keeps it as a shortcut. A physical sort keeps the bag apart.
+local panelOpen = false
+ns.AnyItemPanelOpen = function() return panelOpen end
+local reagentIdx
+for i, cat in ipairs(CM:GetCategories()) do if cat.isReagentBag then reagentIdx = i end end
+local reagentCat = CM:GetCategories()[reagentIdx]
+local function ReagentFiled(separate) return CM:ClassifyItem('item:105', 105, 5, 1, 2, separate) ~= reagentIdx end
+for _, case in ipairs({
+    {merge = true,  setting = false, panel = false, filed = true,  off = true},
+    {merge = true,  setting = false, panel = true,  filed = false, off = false},
+    {merge = false, setting = false, panel = false, filed = false, off = false},
+    {merge = false, setting = true,  panel = false, filed = true,  off = false},
+    {merge = true,  setting = true,  panel = true,  filed = true,  off = false},
+}) do
+    profile.bagMergeDuplicates, profile.bagCategorizeReagents, panelOpen = case.merge, case.setting, case.panel
+    local name = ('merge %s, setting %s, panel %s'):format(tostring(case.merge), tostring(case.setting), tostring(case.panel))
+    Check(ReagentFiled() == case.filed, 'Reagent bag filing: ' .. name)
+    Check(CM:IsCategoryOff(reagentCat) == case.off, 'Reagent Bag turned off: ' .. name)
+    Check(not ReagentFiled(true), 'A physical sort keeps the reagent bag apart: ' .. name)
+end
+profile.bagMergeDuplicates, profile.bagCategorizeReagents, panelOpen = nil, nil, false
+
 local dataSource = Read('EllesmereUIBags/EUI_Bags_Data.lua')
 local merge = assert(dataSource:match('(local function MergeDuplicates.-)\n%-%- Saved visual order'))
 SetPaintedPanelOpen = function() end
 IsGearCategory = function() return false end
 AcquireSlotTable = function() return {} end
+GetItemMergeKey = function(link) return link end
+REAGENT_BADGES, _seenReag = {styles = {}}, {}
 local Merge = assert(loadstring(merge .. '\nreturn MergeDuplicates'))()
 local a = {itemLink='item:100', info={stackCount=1}, _sellOnce=true}
 local b = {itemLink='item:100', info={stackCount=1}}

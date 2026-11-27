@@ -1122,8 +1122,9 @@ end
 
 -- The icons of the items a category holds now, each once, added to lead
 -- (seen: the icons it holds already). Pinned Items and Recent Items hold the
--- pinned and the recent items, the Item Set Gear anchor its set children's
--- items too; the bags' last refresh says where every other item is filed.
+-- pinned and the recent items, the Reagent Bag the reagent bag's (bag 5), the
+-- Item Set Gear anchor its set children's items too; the bags' last refresh
+-- says where every other item is filed.
 local function AddItemIcons(lead, seen, idx, cat)
     local pinned = cat.isPinned and PinnedItems()
     local recent = cat.isRecent and EUI_Bags._recentItems
@@ -1138,7 +1139,11 @@ local function AddItemIcons(lead, seen, idx, cat)
                 if cat.isPinned then
                     held = pinned and IsItemPinned(pinned, C_Container.GetContainerItemLink(bag, slot), info.itemID)
                 elseif cat.isRecent then
-                    held = recent and recent[info.itemID]
+                    held = recent and EUI_Bags.IsRecentEntry({ bag = bag, slot = slot, info = info })
+                elseif cat.isReagentBag then
+                    -- the bag's own items, also while Categorize Reagent Bag Items
+                    -- files them under their item categories
+                    held = bag == 5
                 else
                     local ci = _slotCategories[bag * 1000 + slot]
                     held = ci == idx or (withSets and ci and cats[ci] and cats[ci].isEquipSet)
@@ -1385,9 +1390,10 @@ local function ShowCategoryContextMenu(btn, catIdx, isGroupHeader, isGroupMember
                 end
             end
 
-            -- Equip-set children don't render standalone in All Items (they fold
-            -- into their anchor's section), so hide/show doesn't apply to them.
-            if not cat.noMove and not cat.isEquipSet then
+            -- Equip-set children fold into their anchor in All Items. With
+            -- categorized reagents, the bag's items use their item sections.
+            if not cat.noMove and not cat.isEquipSet
+                and not (cat.isReagentBag and EUI_CategoryManager:CategorizeReagents()) then
                 local catKey = cat._defaultName
                 local catHidden = hiddenSet[catKey]
                 rootDescription:CreateButton(catHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), function()
@@ -1499,6 +1505,8 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
     -- wherever it sits (plain or inside a group), skipped by the main loop.
     -- Scan gated on split mode: zero extra work while it's off.
     local setChildren, setChildTotal = nil, 0
+    -- Separated: the set rows sit at the anchor's own level, like categories
+    local setsApart = BP().bagSplitSetGearBySet and not EUI_CategoryManager:FoldSetChildren()
     if BP().bagSplitSetGearBySet then
         for i, c in ipairs(cats) do
             if c.isEquipSet then
@@ -1509,13 +1517,14 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
         end
     end
     local function EmitSetChildren(level)
-        if not setChildren or collapsed then return end
+        if setsApart then level = level - 1 end
+        if not setChildren or (collapsed and level > 0) then return end
         for _, sci in ipairs(setChildren) do
             local sc = cats[sci]
             displayList[#displayList + 1] = {
                 catIdx = sci, name = sc.name, icon = sc.icon or 134400,
                 count = categoryCounts and categoryCounts[sci] or 0,
-                indent = level, isEquipSet = true,
+                indent = level > 0 and level or nil, isEquipSet = true,
             }
         end
     end
@@ -1558,9 +1567,10 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                             local mc = cats[mi]
                             if not EUI_CategoryManager:IsCategoryOff(mc, dc) then
                                 local anchor = IsSetAnchor(mc)
+                                local folded = anchor and not setsApart
                                 displayList[#displayList + 1] = {
                                     catIdx = mi, name = mc.name, icon = mc.icon or 134400, isAtlas = mc.isAtlas,
-                                    count = (categoryCounts and categoryCounts[mi] or 0) + (anchor and setChildTotal or 0),
+                                    count = (categoryCounts and categoryCounts[mi] or 0) + (folded and setChildTotal or 0),
                                     indent = true, groupName = cat.groupName, isGroupMember = true,
                                     isUserCreated = mc.isUserCreated,
                                 }
@@ -1577,7 +1587,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
             -- Turned off: no row
         else
             local anchor = IsSetAnchor(cat)
-            local count = (categoryCounts and categoryCounts[ci] or 0) + (anchor and setChildTotal or 0)
+            local count = (categoryCounts and categoryCounts[ci] or 0) + (anchor and not setsApart and setChildTotal or 0)
             local isUserCreated = not cat.isCatchAll and (not cat.types or #cat.types == 0)
             -- Skip Pinned/Recent Items if disabled
             if cat.isPinned and BP().bagShowPinnedItems == false then

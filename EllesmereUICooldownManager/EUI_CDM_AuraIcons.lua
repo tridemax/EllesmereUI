@@ -342,7 +342,9 @@ function ns.CDM_AuraIconFor(barKey, sid)
 end
 
 -- One provider per custom buff spell ID, made on first use. Its aura IDs are
--- the spell's own forms (typed, override, base), as on a buff bar.
+-- the spell's own forms (typed, override, base), as on a buff bar, and on WoW
+-- Forever every other rank of it (_AC.AddSpellForms). key: the provider's own
+-- key when it is not the spell ID (a viewer buff's).
 local function BuffProvider(sid, key)
     key = key or sid
     local p = buffProviders[key]
@@ -382,6 +384,21 @@ function ns.CDM_AuraIconForViewerBuff(barKey, sid, cooldownID, layoutIndex)
     f.cooldownID, f.layoutIndex = cooldownID, layoutIndex
     f:Show()
     return f
+end
+
+-- WoW Forever: the rank families were read again (ns.CDMRankFamily: a spell
+-- learned, talents, Blizzard's cooldown data): each custom buff's include set
+-- is read again at its next placement, and built again only if it changed.
+function ns.CDM_AuraIconsRanksChanged()
+    local any = false
+    for key in pairs(buffProviders) do
+        local E = entries["buff:" .. key]
+        if E then
+            E.dirty = true
+            any = true
+        end
+    end
+    if any and ns.QueueReanchor then ns.QueueReanchor() end
 end
 
 -------------------------------------------------------------------------------
