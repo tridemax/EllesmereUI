@@ -763,10 +763,15 @@ local function BuildDisplayBars(parent, y, ctx)
                   if v == nil then v = defaults.classPowerClassColors end
                   return v and 0.3 or 1
               end },
-            { tooltip = "Class Color",
+            -- WoW Forever: pips keep the class color, the bar takes EUI's Energy or Rage color.
+            { tooltip = ns.NP_ENERGY_BAR and "Resource Color" or "Class Color",
               disabled = classPowerDisabled,
               disabledTooltip = "Show Class Resource",
               getValue = function()
+                  if ns.NP_BAR_ONLY then
+                      local c = ns.CP_EnergyBarColor(Enum.PowerType.Rage)
+                      return c[1], c[2], c[3], 1
+                  end
                   local _, ct = UnitClass("player")
                   if ct and RAID_CLASS_COLORS[ct] then
                       local cc = RAID_CLASS_COLORS[ct]
@@ -798,8 +803,10 @@ local function BuildDisplayBars(parent, y, ctx)
           setValue=function(v)
             DB().classPowerPos = v
             ns.RefreshClassPower(); UpdatePreview()
-            -- the Energy Bar Position entries name the side the bar ends up on
-            if ns.NP_ENERGY_BAR and DBVal("classPowerEnergyBar") == true then EllesmereUI:RefreshPage(true) end
+            -- the Energy Bar Position entries name the side the bar ends up on (warriors have no such row)
+            if ns.NP_ENERGY_BAR and not ns.NP_BAR_ONLY and DBVal("classPowerEnergyBar") == true then
+                EllesmereUI:RefreshPage(true)
+            end
           end, order={ "top", "bottom" } },
         { type="slider", text="Size", min=0.5, max=4.0, step=0.1,
           getValue=function() return DBVal("classPowerScale") or defaults.classPowerScale end,
@@ -913,20 +920,32 @@ local function BuildDisplayBars(parent, y, ctx)
         end
     end
 
-    -- Energy bar beside the combo pips (WoW Forever rogues and druids). Its own
-    -- rows are built only while Show Energy Bar is on: the toggle builds the
-    -- page again, and while it is off the toggle answers to their names in search.
+    -- Energy/rage bar (WoW Forever). Its rows exist only while it is on: the toggle
+    -- rebuilds the page and, while off, answers to their names in search.
     if ns.NP_ENERGY_BAR then
         local energyOn = DBVal("classPowerEnergyBar") == true
+        -- Position only places the bar beside pips: a warrior has none, a bear druid hides them.
+        local T = ns.NP_BAR_ONLY and {
+                show = "Show Rage Bar", height = "Rage Bar Height", width = "Rage Bar Width",
+                hide = "Hide When Empty Out of Combat" }
+            or select(2, UnitClass("player")) == "DRUID" and {
+                show = "Show Energy / Rage Bar", height = "Energy / Rage Bar Height",
+                pos = "Energy Bar Position", width = "Energy / Rage Bar Width",
+                hide = "Hide When Idle Out of Combat",
+                hideTip = "Hides Energy while full in Cat Form and Rage while empty in Bear Form." }
+            or {
+                show = "Show Energy Bar", height = "Energy Bar Height",
+                pos = "Energy Bar Position", width = "Energy Bar Width",
+                hide = "Hide When Full Out of Combat" }
         _, h = W:DualRow(parent, y,
-            { type="toggle", text="Show Energy Bar",
+            { type="toggle", text=T.show,
               getValue=function() return DBVal("classPowerEnergyBar") == true end,
               setValue=function(v)
                 DB().classPowerEnergyBar = v
                 ns.ApplyClassPowerSetting(); UpdatePreview()
                 EllesmereUI:RefreshPage(true)
               end },
-            energyOn and { type="slider", pixel=true, text="Energy Bar Height", min=1, max=12, step=1,
+            energyOn and { type="slider", pixel=true, text=T.height, min=1, max=12, step=1,
               getValue=function() return DBVal("classPowerEnergyHeight") or defaults.classPowerEnergyHeight end,
               setValue=function(v)
                 DB().classPowerEnergyHeight = v
@@ -934,56 +953,60 @@ local function BuildDisplayBars(parent, y, ctx)
               end } or EllesmereUI.BlankRowCfg());  y = y - h
 
         if energyOn then
-            -- Energy Bar Position (with inline cog for X/Y) | Width
-            local energyPosRow
-            energyPosRow, h = W:DualRow(parent, y,
-                { type="dropdown", text="Energy Bar Position",
-                  -- "outer" sits past the pips, so it is above them when the class
-                  -- resource is on top of the health bar and below when on the bottom.
-                  values=((DBVal("classPowerPos") or defaults.classPowerPos) == "top")
-                      and { outer = "Above Class Resource", inner = "Below Class Resource" }
-                      or  { outer = "Below Class Resource", inner = "Above Class Resource" },
-                  order={ "outer", "inner" },
-                  getValue=function() return DBVal("classPowerEnergyAnchor") or defaults.classPowerEnergyAnchor end,
-                  setValue=function(v)
-                    DB().classPowerEnergyAnchor = v
-                    ns.RefreshClassPower(); UpdatePreview()
-                  end },
-                { type="slider", text="Energy Bar Width", min=0.5, max=3.0, step=0.1,
-                  getValue=function() return DBVal("classPowerEnergyWidth") or defaults.classPowerEnergyWidth end,
-                  setValue=function(v)
-                    DB().classPowerEnergyWidth = v
-                    ns.RefreshClassPower(); UpdatePreview()
-                  end });  y = y - h
+            local widthCfg = { type="slider", text=T.width, min=0.5, max=3.0, step=0.1,
+                getValue=function() return DBVal("classPowerEnergyWidth") or defaults.classPowerEnergyWidth end,
+                setValue=function(v)
+                  DB().classPowerEnergyWidth = v
+                  ns.RefreshClassPower(); UpdatePreview()
+                end }
+            local hideCfg = { type="toggle", text=T.hide, tooltip=T.hideTip,
+                getValue=function() return DBVal("classPowerEnergyHideFull") == true end,
+                setValue=function(v)
+                  DB().classPowerEnergyHideFull = v
+                  ns.ApplyClassPowerSetting(); UpdatePreview()
+                end }
+            if ns.NP_BAR_ONLY then
+                _, h = W:DualRow(parent, y, widthCfg, hideCfg);  y = y - h
+            else
+                -- Energy Bar Position (with inline cog for X/Y) | Width
+                local energyPosRow
+                energyPosRow, h = W:DualRow(parent, y,
+                    { type="dropdown", text=T.pos,
+                      -- "outer" sits past the pips, so it is above them when the class
+                      -- resource is on top of the health bar and below when on the bottom.
+                      values=((DBVal("classPowerPos") or defaults.classPowerPos) == "top")
+                          and { outer = "Above Class Resource", inner = "Below Class Resource" }
+                          or  { outer = "Below Class Resource", inner = "Above Class Resource" },
+                      order={ "outer", "inner" },
+                      getValue=function() return DBVal("classPowerEnergyAnchor") or defaults.classPowerEnergyAnchor end,
+                      setValue=function(v)
+                        DB().classPowerEnergyAnchor = v
+                        ns.RefreshClassPower(); UpdatePreview()
+                      end },
+                    widthCfg);  y = y - h
 
-            do
-                local leftRgn = energyPosRow._leftRegion
-                EllesmereUI.BuildInlineCog(leftRgn, {
-                    anchorTo = leftRgn._control,
-                    isOpen = CogPopupOpen,
-                    show = function(self)
-                        ShowCogPopup(self, {
-                            title = "Energy Bar Position",
-                            xGet = function() return DBVal("classPowerEnergyXOffset") or defaults.classPowerEnergyXOffset end,
-                            xSet = function(v) DB().classPowerEnergyXOffset = v; ns.RefreshClassPower(); UpdatePreview() end,
-                            yGet = function() return DBVal("classPowerEnergyYOffset") or defaults.classPowerEnergyYOffset end,
-                            ySet = function(v) DB().classPowerEnergyYOffset = v; ns.RefreshClassPower(); UpdatePreview() end,
-                        })
-                    end,
-                })
+                do
+                    local leftRgn = energyPosRow._leftRegion
+                    EllesmereUI.BuildInlineCog(leftRgn, {
+                        anchorTo = leftRgn._control,
+                        isOpen = CogPopupOpen,
+                        show = function(self)
+                            ShowCogPopup(self, {
+                                title = T.pos,
+                                xGet = function() return DBVal("classPowerEnergyXOffset") or defaults.classPowerEnergyXOffset end,
+                                xSet = function(v) DB().classPowerEnergyXOffset = v; ns.RefreshClassPower(); UpdatePreview() end,
+                                yGet = function() return DBVal("classPowerEnergyYOffset") or defaults.classPowerEnergyYOffset end,
+                                ySet = function(v) DB().classPowerEnergyYOffset = v; ns.RefreshClassPower(); UpdatePreview() end,
+                            })
+                        end,
+                    })
+                end
+
+                _, h = W:DualRow(parent, y, hideCfg, EllesmereUI.BlankRowCfg());  y = y - h
             end
-
-            _, h = W:DualRow(parent, y,
-                { type="toggle", text="Hide When Full Out of Combat",
-                  getValue=function() return DBVal("classPowerEnergyHideFull") == true end,
-                  setValue=function(v)
-                    DB().classPowerEnergyHideFull = v
-                    ns.ApplyClassPowerSetting(); UpdatePreview()
-                  end },
-                EllesmereUI.BlankRowCfg());  y = y - h
         else
-            env.SearchWords("Show Energy Bar", "CLASS RESOURCE", "Energy Bar Height", "Energy Bar Position",
-                "Energy Bar Width", "Hide When Full Out of Combat")
+            -- T.pos and T.hideTip may be nil: SearchWords skips them
+            env.SearchWords(T.show, "CLASS RESOURCE", T.height, T.width, T.hide, T.pos, T.hideTip)
         end
     end
     end   -- close Class Resource hidden-while-disabled gate

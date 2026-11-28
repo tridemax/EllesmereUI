@@ -18,9 +18,11 @@ local C_UnitAuras = C_UnitAuras
 local UnitIsUnit = UnitIsUnit
 local Enum = Enum
 local _, PLAYER_CLASS = UnitClass("player")
--- The energy bar beside the combo pips is WoW Forever's alone (rogues and druids):
--- every other client builds, registers and shows none of it.
-ns.NP_ENERGY_BAR = EllesmereUI.IS_FOREVER == true and (PLAYER_CLASS == "ROGUE" or PLAYER_CLASS == "DRUID")
+-- The energy/rage bar exists on WoW Forever only; other clients build and register none of it.
+ns.NP_ENERGY_BAR = EllesmereUI.IS_FOREVER == true
+    and (PLAYER_CLASS == "ROGUE" or PLAYER_CLASS == "DRUID" or PLAYER_CLASS == "WARRIOR")
+-- Forever warrior: no pips, only the rage bar.
+ns.NP_BAR_ONLY = EllesmereUI.IS_FOREVER == true and PLAYER_CLASS == "WARRIOR"
 
 local defaults, GetClassPowerClassColors = I.defaults, I.GetClassPowerClassColors
 local GetClassPowerCustomColor = I.GetClassPowerCustomColor
@@ -120,6 +122,19 @@ local function GetClassPipColor(classFile, powerKey)
         if cc then return { cc.r, cc.g, cc.b } end
     end
     return CP_DEFAULT_COLOR
+end
+
+-- The bar's Resource Color: EUI's Energy or Rage power color as { r, g, b }.
+-- Refilled in place on every call: read it right away.
+local barColors
+function ns.CP_EnergyBarColor(pt)
+    local c = EllesmereUI.GetPowerColor(pt == Enum.PowerType.Rage and "RAGE" or "ENERGY")
+    if not c then return CP_DEFAULT_COLOR end
+    barColors = barColors or {}
+    local t = barColors[pt]
+    if not t then t = {}; barColors[pt] = t end
+    t[1], t[2], t[3] = c.r, c.g, c.b
+    return t
 end
 
 -- Map class { powerType, maxPips (fallback) }; entries can be simple { type, max } or spec-keyed { [specID] = { type, max } }.
@@ -251,30 +266,48 @@ local function EnsureClassPowerBar(plate)
     plate._cpBar = bar
 end
 
--- Energy bar beside the combo pips (WoW Forever: a rogue, a druid in cat form).
--- Off by default; the StatusBar is only built the first time it is shown.
+-- true and the power type while the bar is on and the player uses energy or rage.
+-- The StatusBar is built on first show.
 function ns.CP_EnergyBarActive()
-    return ns.NP_ENERGY_BAR and ns.GetClassPowerEnergyBar() == true
-        and UnitPowerType("player") == Enum.PowerType.Energy
+    if not (ns.NP_ENERGY_BAR and ns.GetClassPowerEnergyBar() == true) then return false end
+    local pt = UnitPowerType("player")
+    if pt == Enum.PowerType.Energy or pt == Enum.PowerType.Rage then return true, pt end
+    return false
+end
+
+-- No pips: a Forever warrior, or a druid out of the pips' form.
+local function Pipless()
+    return ns.NP_BAR_ONLY or (classPowerFormReq ~= nil and GetShapeshiftFormID() ~= classPowerFormReq)
+end
+
+local function NothingShown()
+    return Pipless() and not ns.CP_EnergyBarActive()
 end
 
 -- Combat as the watcher's own events report it (set while Hide When Full listens):
 -- at PLAYER_REGEN_DISABLED the lockdown itself may not be up yet.
 local energyInCombat = false
 
--- Hide When Full: alpha 0 while capped out of combat. Energy can be secret, so the
--- engine does the comparison through a step curve; the result is only fed to SetAlpha.
-function ns.CP_EnergyFullAlpha()
+-- Hide When Full: alpha 0 out of combat at rest (energy full, rage empty). The power
+-- can be secret: a step curve compares it, and the result only goes to SetAlpha.
+local restCurves  -- [power type] = step curve
+function ns.CP_EnergyFullAlpha(pt)
     if energyInCombat or not ns.GetClassPowerEnergyHideFull() then return 1 end
-    local curve = ns._cpEnergyFullCurve
+    restCurves = restCurves or {}
+    local curve = restCurves[pt]
     if not curve then
         curve = C_CurveUtil.CreateCurve()
         curve:SetType(Enum.LuaCurveType.Step)
-        curve:AddPoint(0, 1)
-        curve:AddPoint(1, 0)
-        ns._cpEnergyFullCurve = curve
+        if pt == Enum.PowerType.Rage then
+            curve:AddPoint(0, 0)
+            curve:AddPoint(0.001, 1)
+        else
+            curve:AddPoint(0, 1)
+            curve:AddPoint(1, 0)
+        end
+        restCurves[pt] = curve
     end
-    local a = UnitPowerPercent("player", Enum.PowerType.Energy, true, curve)
+    local a = UnitPowerPercent("player", pt, true, curve)
     if type(a) == "nil" then return 1 end
     return a
 end
@@ -283,8 +316,8 @@ function ns.CP_HideEnergyBar(plate)
     if plate._cpEnergy then plate._cpEnergy:Hide() end
 end
 
--- Energy segments: a darker line every 20%, each full 20% drawn brighter. Energy
--- can be secret, so per-segment step curves turn its percent into highlight alpha.
+-- Segments: a darker line every 20%, each full 20% drawn 15% darker. The power can be
+-- secret, so per-segment step curves turn its percent into highlight alpha.
 local CP_ENERGY_SEGMENTS = 5
 local energySegCurves
 
@@ -304,16 +337,16 @@ local function PaintEnergySegments(bar)
             energySegCurves[i] = curve
         end
     end
-    local energy = Enum.PowerType.Energy
+    local pt = bar._pt
     for i = 1, CP_ENERGY_SEGMENTS do
-        local a = UnitPowerPercent("player", energy, true, energySegCurves[i])
+        local a = UnitPowerPercent("player", pt, true, energySegCurves[i])
         if type(a) == "nil" then a = 0 end
         seg.hl[i]:SetAlpha(a)
     end
 end
 
--- Segments over an energy StatusBar w wide (onePx: a physical pixel in its
--- coordinates) in color c. pct (0 to 1): the preview's fill; nil reads the player's energy.
+-- Segments over a bar w wide in color c (onePx: one physical pixel there).
+-- pct (0 to 1): the preview's fill; nil reads the player's bar._pt power.
 function ns.CP_LayoutEnergySegments(bar, w, onePx, c, pct)
     local n = CP_ENERGY_SEGMENTS
     local seg = bar._seg
@@ -335,7 +368,7 @@ function ns.CP_LayoutEnergySegments(bar, w, onePx, c, pct)
     local r, g, b = c[1], c[2], c[3]
     if seg.w ~= w or seg.px ~= onePx or seg.r ~= r or seg.g ~= g or seg.b ~= b then
         seg.w, seg.px, seg.r, seg.g, seg.b = w, onePx, r, g, b
-        local hr, hg, hb = r + (1 - r) * 0.35, g + (1 - g) * 0.35, b + (1 - b) * 0.35
+        local hr, hg, hb = EllesmereUI.DarkenColor(r, g, b, 0.15)
         local dr, dg, db = EllesmereUI.DarkenColor(r, g, b, 0.55)
         -- The lines sit between the segments, which share the rest of the width equally.
         local inner = w - (n - 1) * onePx
@@ -364,7 +397,8 @@ function ns.CP_LayoutEnergySegments(bar, w, onePx, c, pct)
     end
 end
 
-function ns.CP_UpdateEnergyBar(plate, anchorFrame, anchorRelPoint, leftAnchor, x, y, w, h, color, bgCol, onePx)
+-- pt: Enum.PowerType.Energy or .Rage.
+function ns.CP_UpdateEnergyBar(plate, anchorFrame, anchorRelPoint, leftAnchor, x, y, w, h, color, bgCol, onePx, pt)
     local bar = plate._cpEnergy
     if not bar then
         bar = CreateFrame("StatusBar", nil, plate)
@@ -377,14 +411,14 @@ function ns.CP_UpdateEnergyBar(plate, anchorFrame, anchorRelPoint, leftAnchor, x
     bar:ClearAllPoints()
     bar:SetSize(w, h)
     bar:SetPoint(leftAnchor, anchorFrame, anchorRelPoint, x, y)
+    bar._pt = pt
     -- straight to the bar: a secret takes neither a compare nor an `or`
-    local energy = Enum.PowerType.Energy
-    bar:SetMinMaxValues(0, UnitPowerMax("player", energy))
-    bar:SetValue(UnitPower("player", energy))
+    bar:SetMinMaxValues(0, UnitPowerMax("player", pt))
+    bar:SetValue(UnitPower("player", pt))
     bar:SetStatusBarColor(color[1], color[2], color[3], 1)
     bar._bg:SetColorTexture(bgCol.r, bgCol.g, bgCol.b, bgCol.a)
     ns.CP_LayoutEnergySegments(bar, w, onePx, color)
-    bar:SetAlpha(ns.CP_EnergyFullAlpha())
+    bar:SetAlpha(ns.CP_EnergyFullAlpha(pt))
     bar:Show()
 end
 
@@ -393,16 +427,16 @@ function ns.CP_RefreshEnergyValue()
     local tp = ns._cachedTargetPlate
     local bar = tp and tp._cpEnergy
     if not (bar and bar:IsShown()) then return end
-    bar:SetValue(UnitPower("player", Enum.PowerType.Energy))
+    bar:SetValue(UnitPower("player", bar._pt))
     PaintEnergySegments(bar)
-    bar:SetAlpha(ns.CP_EnergyFullAlpha())
+    bar:SetAlpha(ns.CP_EnergyFullAlpha(bar._pt))
 end
 
 -- Update pip display on a plate (or hide if plate is nil)
 local function UpdateClassPowerOnPlate(plate)
     if not plate or not plate._cpPips then return end
-    if not classPowerType
-       or (classPowerFormReq and GetShapeshiftFormID() ~= classPowerFormReq) then
+    local pipless = Pipless()
+    if not classPowerType or (pipless and not ns.CP_EnergyBarActive()) then
         for i = 1, #plate._cpPips do
             plate._cpPips[i]:Hide()
             if plate._cpPips[i]._bg then plate._cpPips[i]._bg:Hide() end
@@ -638,6 +672,9 @@ local function UpdateClassPowerOnPlate(plate)
             end
         end
         cur, maxP = count, 5
+    elseif pipless then
+        -- no pips: maxP only sizes the bar
+        cur, maxP = 0, classPowerMax
     else
         -- Forever combo points belong to the target, and UnitPower still reports
         -- the previous target's count at the moment PLAYER_TARGET_CHANGED fires
@@ -712,7 +749,7 @@ local function UpdateClassPowerOnPlate(plate)
     local leftAnchor = (anchorPoint == "BOTTOM") and "BOTTOMLEFT" or "TOPLEFT"
 
     -- Energy bar: "inner" sits against the health bar and pushes the pips outward.
-    local eShown = ns.CP_EnergyBarActive()
+    local eShown, ePT = ns.CP_EnergyBarActive()
     local eInner = eShown and ns.GetClassPowerEnergyAnchor() == "inner"
     local eH = eShown and math.max(1, math.floor(ns.GetClassPowerEnergyHeight() / onePx + 0.5)) * onePx or 0
     local eGap = math.max(scaledGap, onePx)
@@ -738,7 +775,7 @@ local function UpdateClassPowerOnPlate(plate)
 
     for i = 1, #plate._cpPips do
         local pip = plate._cpPips[i]
-        if i <= maxP then
+        if i <= maxP and not pipless then
             pip:ClearAllPoints()
             pip:SetSize(scaledW, scaledH)
             -- (i-1)*stride is an exact integer multiple of physical pixels, so every pip lands on the same grid.
@@ -839,10 +876,18 @@ local function UpdateClassPowerOnPlate(plate)
     if eShown then
         local eW = math.max(1, math.floor(groupW * ns.GetClassPowerEnergyWidth() / onePx + 0.5)) * onePx
         local eHalf = math.floor((eW / 2) / onePx + 0.5) * onePx
-        local eEdge = eInner and cpYOff or (cpYOff + scaledH + eGap)
+        local eX, eY
+        if pipless then
+            -- in the pips' place: its own anchor and offsets apply only beside pips
+            eX, eY = cpXOff - eHalf, yDir * cpYOff
+        else
+            local eEdge = eInner and cpYOff or (cpYOff + scaledH + eGap)
+            eX = cpXOff - eHalf + ns.GetClassPowerEnergyXOffset()
+            eY = yDir * eEdge + ns.GetClassPowerEnergyYOffset()
+        end
+        local eColor = GetClassPowerClassColors() and ns.CP_EnergyBarColor(ePT) or cpColor
         ns.CP_UpdateEnergyBar(plate, anchorFrame, anchorRelPoint, leftAnchor,
-            cpXOff - eHalf + ns.GetClassPowerEnergyXOffset(),
-            yDir * eEdge + ns.GetClassPowerEnergyYOffset(), eW, eH, cpColor, bgCol, onePx)
+            eX, eY, eW, eH, eColor, bgCol, onePx, ePT)
     else
         ns.CP_HideEnergyBar(plate)
     end
@@ -968,10 +1013,15 @@ GetClassPowerTopPush = function(plate)
     if not plate or not plate.unit or not UnitIsUnit(plate.unit, "target") then return 0 end
     local cpScale = ns.GetClassPowerScale()
     local cpYOff = ns.GetClassPowerYOffset()
+    local eOn = ns.CP_EnergyBarActive()
+    -- Bar on without pips: the bar's height only, 0 in a form with no bar.
+    if ns.NP_ENERGY_BAR and ns.GetClassPowerEnergyBar() == true and Pipless() then
+        return eOn and (ns.GetClassPowerEnergyHeight() + cpYOff) or 0
+    end
     -- Square-footprint shapes are taller than the flat rectangle pip.
     local h = ns.CP_SHAPE.SQUARE[ns.GetClassPowerShape()] and CP_PIP_W or CP_PIP_H
     local push = h * cpScale + cpYOff
-    if ns.CP_EnergyBarActive() then
+    if eOn then
         push = push + ns.GetClassPowerEnergyHeight() + math.max(ns.GetClassPowerGap() * cpScale, 1)
         -- past the pips, its Y offset can carry it further up
         if ns.GetClassPowerEnergyAnchor() ~= "inner" then
@@ -985,7 +1035,7 @@ SetClassPowerTopPush(GetClassPowerTopPush)
 -- Find the target plate and update pips
 local function RefreshClassPower()
     -- Form check (e.g. Druid combo points only in cat form)
-    if classPowerFormReq and GetShapeshiftFormID() ~= classPowerFormReq then
+    if NothingShown() then
         -- Only need to hide pips on the target plate (others never have them)
         if ns._cachedTargetPlate then HideClassPowerOnPlate(ns._cachedTargetPlate) end
         return
@@ -1001,7 +1051,7 @@ end
 -- Called on target change and settings change (not on every power tick).
 local function RefreshClassPowerFull()
     -- Form check (e.g. Druid combo points only in cat form)
-    local formHidden = classPowerFormReq and GetShapeshiftFormID() ~= classPowerFormReq
+    local formHidden = NothingShown()
     -- PERF: only the target plate shows pips; only it needs reposition for cpPush
     local tp = ns._cachedTargetPlate
     if tp and tp.unit then
@@ -1036,8 +1086,11 @@ local function SyncEnergyEvents(quiet)
         energyEvents = on
         if on then
             w:RegisterUnitEvent("UNIT_POWER_FREQUENT", "player")
+            -- a druid's form swaps the bar's power
+            if classPowerFormReq then w:RegisterUnitEvent("UNIT_DISPLAYPOWER", "player") end
         else
             w:UnregisterEvent("UNIT_POWER_FREQUENT")
+            w:UnregisterEvent("UNIT_DISPLAYPOWER")
         end
     end
     if full ~= energyCombatEvents then
@@ -1065,6 +1118,8 @@ local function EnableClassPowerWatcher()
     if EllesmereUI.IS_FOREVER == true then
         info = (PLAYER_CLASS == "ROGUE" or PLAYER_CLASS == "DRUID")
             and { Enum.PowerType.ComboPoints, 5 } or nil
+        -- the rage bar alone, 5 pips wide; Apply runs this only while it is on
+        if ns.NP_BAR_ONLY then info = { Enum.PowerType.Rage, 5 } end
     end
     if not info then return end  -- class has no trackable resource
 
@@ -1136,7 +1191,10 @@ local function EnableClassPowerWatcher()
             end
         end)
     else
-        classPowerWatcher:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
+        -- a warrior has no pips: UNIT_POWER_FREQUENT updates its bar
+        if not ns.NP_BAR_ONLY then
+            classPowerWatcher:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
+        end
         classPowerWatcher:RegisterUnitEvent("UNIT_MAXPOWER", "player")
         classPowerWatcher:RegisterEvent("PLAYER_TARGET_CHANGED")
         classPowerWatcher:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
@@ -1161,16 +1219,19 @@ local function EnableClassPowerWatcher()
                 if unit ~= "player" then return end
                 DisableClassPowerWatcher()
                 ApplyClassPowerSetting()
-            elseif event == "PLAYER_TARGET_CHANGED" or event == "UPDATE_SHAPESHIFT_FORM" then
+            elseif event == "PLAYER_TARGET_CHANGED" or event == "UPDATE_SHAPESHIFT_FORM"
+                or event == "UNIT_DISPLAYPOWER" then
                 RefreshClassPowerFull()
             elseif event == "UNIT_POWER_FREQUENT" then
-                if issecretvalue(powerToken) or powerToken == "ENERGY" then
+                if issecretvalue(powerToken) or powerToken == "ENERGY" or powerToken == "RAGE" then
                     ns.CP_RefreshEnergyValue()
                 end
             elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
                 -- registered here only for Hide When Full (SyncEnergyEvents)
                 energyInCombat = event == "PLAYER_REGEN_DISABLED"
                 ns.CP_RefreshEnergyValue()
+            elseif event == "UNIT_POWER_UPDATE" and Pipless() then
+                -- no pips to repaint: UNIT_POWER_FREQUENT updates the bar
             else
                 RefreshClassPower()
             end
@@ -1201,10 +1262,16 @@ end
 
 -- Called at startup and when the setting changes
 ApplyClassPowerSetting = function()
-    if GetShowClassPower() then
+    -- A Forever warrior's watcher runs only for its rage bar.
+    if GetShowClassPower() and not (ns.NP_BAR_ONLY and ns.GetClassPowerEnergyBar() ~= true) then
         EnableClassPowerWatcher()
         SyncEnergyEvents()
     else
+        -- Clear before Disable re-places the name, so Name, Cast and the top push skip a warrior.
+        if ns.NP_BAR_ONLY then
+            classPowerType = nil
+            SetClassPowerType(nil)
+        end
         DisableClassPowerWatcher()
     end
 end

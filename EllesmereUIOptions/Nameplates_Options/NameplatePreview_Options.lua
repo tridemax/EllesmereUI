@@ -995,7 +995,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
     CP.bar._bg = CP.bar:CreateTexture(nil, "BACKGROUND")
     CP.bar._bg:SetAllPoints()
     CP.bar._bg:SetColorTexture(0.082, 0.082, 0.082, 1)
-    -- Energy bar preview (WoW Forever rogues and druids: ns.NP_ENERGY_BAR)
+    -- Energy or rage bar preview (WoW Forever rogues, druids and warriors: ns.NP_ENERGY_BAR)
     if ns.NP_ENERGY_BAR then
         CP.energy = CreateFrame("StatusBar", nil, pf)
         CP.energy:SetStatusBarTexture(CP.WHITE)
@@ -1507,7 +1507,10 @@ local function BuildNameplatePreview(parent, parentW, mode)
                 -- NOT added here so the preview frame never grows with the offset.
                 -- UpdateCP clamps the pips inside the plate and badges the real value.
                 cpPush = CP.PIP_H * cpScale
-                if CP.EnergyOn() then
+                -- Forever warrior: the rage bar alone
+                if ns.NP_BAR_ONLY and CP.EnergyOn() then
+                    cpPush = DBVal("classPowerEnergyHeight") or defaults.classPowerEnergyHeight
+                elseif CP.EnergyOn() then
                     local cpGap = DBVal("classPowerGap") or defaults.classPowerGap
                     cpPush = cpPush + (DBVal("classPowerEnergyHeight") or defaults.classPowerEnergyHeight)
                         + math.max(cpGap * cpScale, 1)
@@ -3098,6 +3101,9 @@ local function BuildNameplatePreview(parent, parentW, mode)
                     end
                 end
             end
+            -- Forever warrior: no pips, the rage bar alone, 5 pips wide.
+            local cpPipless = ns.NP_BAR_ONLY and CP.EnergyOn()
+            if cpPipless then cpMax = 5 end
             local cpCur = math.floor(cpMax * CP.FILL_FRAC + 0.5)
             local useClassColors = DBVal("classPowerClassColors")
             if useClassColors == nil then useClassColors = defaults.classPowerClassColors end
@@ -3202,7 +3208,8 @@ local function BuildNameplatePreview(parent, parentW, mode)
                     anchorFrame    = cast
                     yDir = -1
                 end
-                local cpYShown, cpYReal, cpEdgeIn, cpDirIn = CP.Clamp(cpPos == "top", yDir, cpYOff, scaledH + eH + eGap, -healthFromTop, castBotY)
+                local stackH = cpPipless and eH or (scaledH + eH + eGap)
+                local cpYShown, cpYReal, cpEdgeIn, cpDirIn = CP.Clamp(cpPos == "top", yDir, cpYOff, stackH, -healthFromTop, castBotY)
                 local pipY = Snap(yDir * (cpYShown + (eInner and (eH + eGap) or 0)))
 
                 local cpEmptyCol = (DB() and DB().classPowerEmptyColor) or defaults.classPowerEmptyColor
@@ -3219,7 +3226,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
 
                 for i = 1, CP.MAX_POSSIBLE do
                     local pip = CP.pips[i]
-                    if i <= cpMax then
+                    if i <= cpMax and not cpPipless then
                         pip:ClearAllPoints()
                         pip:SetSize(scaledW, scaledH)
                         local pipLeftX = Snap(pipPositions[i] - halfGroup + cpXOff)
@@ -3290,18 +3297,26 @@ local function BuildNameplatePreview(parent, parentW, mode)
                 if eOn then
                     local e = CP.energy
                     local eW = Snap(groupW * (DBVal("classPowerEnergyWidth") or defaults.classPowerEnergyWidth))
-                    local eEdge = eInner and cpYShown or (cpYShown + scaledH + eGap)
                     e:ClearAllPoints()
                     e:SetSize(eW, eH)
-                    e:SetPoint(leftAnchor, anchorFrame, anchorRelPoint,
-                        Snap(cpXOff - eW / 2 + (DBVal("classPowerEnergyXOffset") or defaults.classPowerEnergyXOffset)),
-                        Snap(yDir * eEdge + (DBVal("classPowerEnergyYOffset") or defaults.classPowerEnergyYOffset)))
+                    if cpPipless then
+                        -- in the pips' place, as on the plate
+                        e:SetPoint(leftAnchor, anchorFrame, anchorRelPoint, Snap(cpXOff - eW / 2), Snap(yDir * cpYShown))
+                    else
+                        local eEdge = eInner and cpYShown or (cpYShown + scaledH + eGap)
+                        e:SetPoint(leftAnchor, anchorFrame, anchorRelPoint,
+                            Snap(cpXOff - eW / 2 + (DBVal("classPowerEnergyXOffset") or defaults.classPowerEnergyXOffset)),
+                            Snap(yDir * eEdge + (DBVal("classPowerEnergyYOffset") or defaults.classPowerEnergyYOffset)))
+                    end
                     local ePct = 65
+                    -- a druid previews cat form
+                    local eColor = useClassColors and ns.CP_EnergyBarColor(
+                        ns.NP_BAR_ONLY and Enum.PowerType.Rage or Enum.PowerType.Energy) or cpColor
                     e:SetMinMaxValues(0, 100)
                     e:SetValue(ePct)
-                    e:SetStatusBarColor(cpColor[1], cpColor[2], cpColor[3], 1)
+                    e:SetStatusBarColor(eColor[1], eColor[2], eColor[3], 1)
                     e._bg:SetColorTexture(cpBgCol.r, cpBgCol.g, cpBgCol.b, cpBgCol.a)
-                    ns.CP_LayoutEnergySegments(e, eW, 1 / pf:GetEffectiveScale(), cpColor, ePct / 100)
+                    ns.CP_LayoutEnergySegments(e, eW, 1 / pf:GetEffectiveScale(), eColor, ePct / 100)
                     e:Show()
                 else
                     CP.HideEnergy()
@@ -3309,7 +3324,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
                 -- Base reservation only -- the offset never grows the frame (pips
                 -- are clamped to the plate by CP.Clamp instead).
                 if cpPos ~= "top" then
-                    cpExtraH = scaledH + eH + eGap
+                    cpExtraH = stackH
                 end
                 if cpYReal then CP.ShowBadge(cpEdgeIn, cpDirIn, cpCenterX + cpXOff, cpYReal - cpGapB) end
             end
