@@ -932,7 +932,9 @@ local function BuildDisplayBars(parent, y, ctx)
                 show = "Show Energy / Rage Bar", height = "Energy / Rage Bar Height",
                 pos = "Energy / Rage Bar Position", width = "Energy / Rage Bar Width",
                 hide = "Hide When Idle Out of Combat",
-                hideTip = "Hides Energy while full in Cat Form and Rage while empty in Bear Form." }
+                hideTip = "Hides Energy while full in Cat Form and Rage while empty in Bear Form.",
+                shift = "Shifting Power Icon",
+                shiftTip = "Shows Shifting Power right of the energy bar in combat, once learned, while it is ready to cast and its 40 Energy would not overcap." }
             or {
                 show = "Show Energy Bar", height = "Energy Bar Height",
                 pos = "Energy Bar Position", width = "Energy Bar Width",
@@ -1002,11 +1004,22 @@ local function BuildDisplayBars(parent, y, ctx)
                     })
                 end
 
-                _, h = W:DualRow(parent, y, hideCfg, EllesmereUI.BlankRowCfg());  y = y - h
+                _, h = W:DualRow(parent, y, hideCfg, T.shift and {
+                    type="toggle", text=T.shift, tooltip=T.shiftTip,
+                    getValue=function()
+                        local v = DBVal("classPowerShiftingPower")
+                        if v == nil then v = defaults.classPowerShiftingPower end
+                        return v
+                    end,
+                    setValue=function(v)
+                      DB().classPowerShiftingPower = v
+                      ns.ApplyClassPowerSetting()
+                    end } or EllesmereUI.BlankRowCfg());  y = y - h
             end
         else
-            -- T.pos and T.hideTip may be nil: SearchWords skips them
-            env.SearchWords(T.show, "CLASS RESOURCE", T.height, T.width, T.hide, T.pos, T.hideTip)
+            -- T.pos, T.hideTip and T.shift* may be nil: SearchWords skips them
+            env.SearchWords(T.show, "CLASS RESOURCE", T.height, T.width, T.hide, T.pos, T.hideTip,
+                T.shift, T.shiftTip)
         end
     end
     end   -- close Class Resource hidden-while-disabled gate

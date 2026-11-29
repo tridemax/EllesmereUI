@@ -1357,6 +1357,11 @@ function ns.GetClassPowerEnergyHideFull()
     if v == nil then return defaults.classPowerEnergyHideFull end
     return v
 end
+function ns.GetClassPowerShiftingPower()
+    local v = p and p.classPowerShiftingPower
+    if v == nil then return defaults.classPowerShiftingPower end
+    return v
+end
 local function IsBorderEnabled()
     -- The stock styles carry their own art instead of an EUI border: the
     -- stock background art (Blizzard Style), the vanilla border sheets

@@ -151,7 +151,7 @@ do
         local keys = ns._displayPresetKeys
         for _, k in ipairs({ "classPowerEnergyBar", "classPowerEnergyHeight", "classPowerEnergyWidth",
             "classPowerEnergyAnchor", "classPowerEnergyXOffset", "classPowerEnergyYOffset",
-            "classPowerEnergyHideFull" }) do
+            "classPowerEnergyHideFull", "classPowerShiftingPower" }) do
             keys[#keys + 1] = k
         end
     end

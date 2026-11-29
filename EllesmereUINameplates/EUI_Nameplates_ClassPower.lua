@@ -292,8 +292,9 @@ local function NothingShown()
     return Pipless() and not ns.CP_EnergyBarActive()
 end
 
--- Combat as the watcher's own events report it (set while Hide When Full listens):
--- at PLAYER_REGEN_DISABLED the lockdown itself may not be up yet.
+-- Combat as the watcher's own events report it (set while Hide When Full or the
+-- Shifting Power icon listens): at PLAYER_REGEN_DISABLED the lockdown itself may
+-- not be up yet.
 local energyInCombat = false
 
 -- Hide When Full: alpha 0 out of combat at rest (energy full, rage empty). The power
@@ -322,6 +323,7 @@ end
 
 function ns.CP_HideEnergyBar(plate)
     if plate._cpEnergy then plate._cpEnergy:Hide() end
+    if plate._cpShift then plate._cpShift:Hide() end
 end
 
 -- Segments: a darker line every 20%, each full 20% drawn 15% darker. The power can be
@@ -438,6 +440,128 @@ function ns.CP_RefreshEnergyValue()
     bar:SetValue(UnitPower("player", bar._pt))
     PaintEnergySegments(bar)
     bar:SetAlpha(ns.CP_EnergyFullAlpha(bar._pt))
+end
+
+-- Shifting Power (Forever feral talent) right of the cat-form energy bar: in combat,
+-- while learned, castable, off its cooldown and its energy fits under the cap.
+local SHIFTING_POWER, SHIFTING_POWER_ENERGY = 1322605, 40
+local SHIFT_ICON = ns.NP_ENERGY_BAR and PLAYER_CLASS == "DRUID"
+local shiftOn = false     -- option on: SPELLS_CHANGED registered (SyncEnergyEvents)
+local shiftKnown = false  -- learned; re-read on SPELLS_CHANGED while shiftOn
+local shiftLive = false   -- shiftOn and shiftKnown: its cooldown, usable and combat events registered
+local shiftReadyCurve     -- total cooldown -> alpha: 1 below 2 s, 0 for the 8 s cooldown
+local shiftMaxEnergy = 100      -- last max energy read while not secret
+local shiftRoomCurve, shiftRoomMax  -- energy % -> alpha: 1 up to max - 40, 0 above
+
+-- The energy can be secret: the curve compares its percent engine-side.
+local function PaintShiftRoom(f)
+    if shiftRoomMax ~= shiftMaxEnergy then
+        shiftRoomMax = shiftMaxEnergy
+        shiftRoomCurve = shiftRoomCurve or C_CurveUtil.CreateCurve()
+        shiftRoomCurve:ClearPoints()
+        shiftRoomCurve:SetType(Enum.LuaCurveType.Step)
+        shiftRoomCurve:AddPoint(0, 1)
+        -- half an energy point past max - 40: the percent is a float
+        shiftRoomCurve:AddPoint((shiftRoomMax - SHIFTING_POWER_ENERGY + 0.5) / shiftRoomMax, 0)
+    end
+    local a = UnitPowerPercent("player", Enum.PowerType.Energy, true, shiftRoomCurve)
+    if type(a) == "nil" then a = 1 end
+    f.art:SetAlpha(a)
+end
+
+-- The cooldown is secret in combat: its total picks the alpha through the curve, and
+-- the Cooldown's end edge repaints. ignoreGCD: a GCD alone reads as no cooldown.
+local function PaintShiftCooldown(f)
+    local d = C_Spell.GetSpellCooldownDuration(SHIFTING_POWER, true)
+    local a = 1
+    if d then
+        if not shiftReadyCurve then
+            shiftReadyCurve = C_CurveUtil.CreateCurve()
+            shiftReadyCurve:SetType(Enum.LuaCurveType.Step)
+            shiftReadyCurve:AddPoint(0, 1)
+            shiftReadyCurve:AddPoint(2, 0)
+        end
+        f.cd:SetCooldownFromDurationObject(d)  -- clears itself on a zero duration
+        a = d:EvaluateTotalDuration(shiftReadyCurve)
+    else
+        f.cd:Clear()
+    end
+    f.bg:SetAlpha(a)
+    f.icon:SetAlpha(a)
+end
+
+-- Size and anchor from the plate's last layout (UpdateClassPowerOnPlate).
+local function PlaceShiftIcon(plate, f)
+    local s, px = plate._cpShiftSize, plate._cpShiftPx
+    f:SetSize(s, s)
+    f:ClearAllPoints()
+    f:SetPoint("LEFT", plate._cpEnergy, "RIGHT", plate._cpShiftGap, 0)
+    f.icon:ClearAllPoints()
+    f.icon:SetPoint("TOPLEFT", px, -px)
+    f.icon:SetPoint("BOTTOMRIGHT", -px, px)
+end
+
+local function BuildShiftIcon(plate)
+    local f = CreateFrame("Frame", nil, plate)
+    f:SetFrameLevel(plate:GetFrameLevel() + 5)
+    f:Hide()
+    -- the energy alpha goes on art, the cooldown alpha on its textures
+    f.art = CreateFrame("Frame", nil, f)
+    f.art:SetAllPoints()
+    f.bg = f.art:CreateTexture(nil, "BACKGROUND")
+    f.bg:SetAllPoints()
+    f.bg:SetColorTexture(0, 0, 0, 1)
+    f.icon = f.art:CreateTexture(nil, "ARTWORK")
+    local tex = C_Spell.GetSpellTexture(SHIFTING_POWER)
+    f.icon:SetTexture(tex)
+    f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    -- Draws nothing: it only reports the cooldown's end.
+    local cd = CreateFrame("Cooldown", nil, f)
+    cd:SetAllPoints()
+    cd:SetDrawSwipe(false)
+    cd:SetDrawEdge(false)
+    cd:SetDrawBling(false)
+    cd:SetHideCountdownNumbers(true)
+    cd.noCooldownCount = true  -- no OmniCC text
+    cd:SetScript("OnCooldownDone", function() PaintShiftCooldown(f) end)
+    f.cd = cd
+    plate._cpShift = f
+    PlaceShiftIcon(plate, f)
+    return f
+end
+
+-- Shows or hides the icon on the plate's bar. repaint: the cooldown or the max energy
+-- may have changed (an icon is also repainted as it shows).
+local function UpdateShiftIcon(plate, repaint)
+    local f, bar = plate._cpShift, plate._cpEnergy
+    local want = shiftLive and energyInCombat and plate._cpShiftSize
+        and bar and bar:IsShown() and bar._pt == Enum.PowerType.Energy
+    if want then
+        local usable = C_Spell.IsSpellUsable(SHIFTING_POWER)
+        want = issecretvalue(usable) or usable
+    end
+    if not want then
+        if f then f:Hide() end
+        return
+    end
+    f = f or BuildShiftIcon(plate)
+    if repaint or not f:IsShown() then
+        f:Show()
+        PaintShiftCooldown(f)
+        PaintShiftRoom(f)
+    end
+end
+
+local function RefreshShiftIcon(repaint)
+    local tp = ns._cachedTargetPlate
+    if tp then UpdateShiftIcon(tp, repaint) end
+end
+
+-- UNIT_POWER_FREQUENT path: the energy alpha only.
+local function RefreshShiftRoom()
+    local tp = ns._cachedTargetPlate
+    local f = tp and tp._cpShift
+    if f and f:IsShown() then PaintShiftRoom(f) end
 end
 
 -- Update pip display on a plate (or hide if plate is nil)
@@ -896,6 +1020,19 @@ local function UpdateClassPowerOnPlate(plate)
         local eColor = GetClassPowerClassColors() and ns.CP_ResourceColor(ePT) or cpColor
         ns.CP_UpdateEnergyBar(plate, anchorFrame, anchorRelPoint, leftAnchor,
             eX, eY, eW, eH, eColor, bgCol, onePx, ePT)
+        if SHIFT_ICON then
+            if shiftLive then
+                -- icon: a pip-wide square
+                plate._cpShiftSize, plate._cpShiftGap, plate._cpShiftPx = scaledW, eGap, onePx
+                -- read here, out of combat too: in combat it can be secret
+                local m = UnitPowerMax("player", Enum.PowerType.Energy)
+                if ePT == Enum.PowerType.Energy and not issecretvalue(m) and m > SHIFTING_POWER_ENERGY then
+                    shiftMaxEnergy = m
+                end
+                if plate._cpShift then PlaceShiftIcon(plate, plate._cpShift) end
+            end
+            UpdateShiftIcon(plate, true)
+        end
     else
         ns.CP_HideEnergyBar(plate)
     end
@@ -1082,16 +1219,22 @@ local ApplyClassPowerSetting
 
 -- The energy bar's own events on the running watcher, by the settings as they
 -- stand: every energy change while the bar is on, the combat edges while Hide
--- When Full is. Run as the watcher starts and on every settings apply (a
--- profile or override switch flips these with the watcher running); a flip
--- there repaints the target plate. Nothing at all off WoW Forever.
+-- When Full or a learned Shifting Power icon is, SPELLS_CHANGED while the icon
+-- is on and its spell events once it is learned. Run as the watcher starts, on
+-- every settings apply (a profile or override switch flips these with the
+-- watcher running) and when the talent is learned or dropped; a flip there
+-- repaints the target plate. Nothing at all off WoW Forever.
 local energyEvents, energyCombatEvents = false, false
 local function SyncEnergyEvents(quiet)
     local w = classPowerWatcher
     if not w or type(classPowerType) == "string" then return end
     local on = ns.NP_ENERGY_BAR and ns.GetClassPowerEnergyBar() == true
-    local full = on and ns.GetClassPowerEnergyHideFull() == true
-    if on == energyEvents and full == energyCombatEvents then return end
+    local shift = on and SHIFT_ICON and ns.GetClassPowerShiftingPower() == true
+    if shift and not shiftOn then shiftKnown = C_SpellBook.IsSpellKnown(SHIFTING_POWER) == true end
+    local live = shift and shiftKnown
+    local combat = on and (ns.GetClassPowerEnergyHideFull() == true or live)
+    if on == energyEvents and combat == energyCombatEvents and shift == shiftOn
+       and live == shiftLive then return end
     if on ~= energyEvents then
         energyEvents = on
         if on then
@@ -1103,9 +1246,9 @@ local function SyncEnergyEvents(quiet)
             w:UnregisterEvent("UNIT_DISPLAYPOWER")
         end
     end
-    if full ~= energyCombatEvents then
-        energyCombatEvents = full
-        if full then
+    if combat ~= energyCombatEvents then
+        energyCombatEvents = combat
+        if combat then
             energyInCombat = InCombatLockdown() and true or false
             w:RegisterEvent("PLAYER_REGEN_DISABLED")
             w:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -1113,6 +1256,24 @@ local function SyncEnergyEvents(quiet)
             energyInCombat = false
             w:UnregisterEvent("PLAYER_REGEN_DISABLED")
             w:UnregisterEvent("PLAYER_REGEN_ENABLED")
+        end
+    end
+    if shift ~= shiftOn then
+        shiftOn = shift
+        if shift then
+            w:RegisterEvent("SPELLS_CHANGED")
+        else
+            w:UnregisterEvent("SPELLS_CHANGED")
+        end
+    end
+    if live ~= shiftLive then
+        shiftLive = live
+        if live then
+            w:RegisterEvent("SPELL_UPDATE_COOLDOWN")
+            w:RegisterEvent("SPELL_UPDATE_USABLE")
+        else
+            w:UnregisterEvent("SPELL_UPDATE_COOLDOWN")
+            w:UnregisterEvent("SPELL_UPDATE_USABLE")
         end
     end
     if not quiet then RefreshClassPowerFull() end
@@ -1235,11 +1396,27 @@ local function EnableClassPowerWatcher()
             elseif event == "UNIT_POWER_FREQUENT" then
                 if issecretvalue(powerToken) or powerToken == "ENERGY" or powerToken == "RAGE" then
                     ns.CP_RefreshEnergyValue()
+                    if shiftLive then RefreshShiftRoom() end
                 end
             elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
-                -- registered here only for Hide When Full (SyncEnergyEvents)
+                -- registered here only for Hide When Full and the Shifting Power icon (SyncEnergyEvents)
                 energyInCombat = event == "PLAYER_REGEN_DISABLED"
                 ns.CP_RefreshEnergyValue()
+                if shiftLive then RefreshShiftIcon() end
+            elseif event == "SPELLS_CHANGED" then
+                local known = C_SpellBook.IsSpellKnown(SHIFTING_POWER) == true
+                if known ~= shiftKnown then
+                    shiftKnown = known
+                    SyncEnergyEvents()
+                end
+            elseif event == "SPELL_UPDATE_USABLE" then
+                RefreshShiftIcon()
+            elseif event == "SPELL_UPDATE_COOLDOWN" then
+                -- unit, powerToken: the spell ID and its base ID; nil means every spell
+                if issecretvalue(unit) or unit == nil or unit == SHIFTING_POWER
+                   or (not issecretvalue(powerToken) and powerToken == SHIFTING_POWER) then
+                    RefreshShiftIcon(true)
+                end
             elseif event == "UNIT_POWER_UPDATE" and Pipless() then
                 -- no pips to repaint: UNIT_POWER_FREQUENT updates the bar
             else
@@ -1259,6 +1436,7 @@ DisableClassPowerWatcher = function()
     classPowerWatcher = nil
     classPowerFormReq = nil
     energyEvents, energyCombatEvents, energyInCombat = false, false, false
+    shiftOn, shiftLive = false, false
     -- PERF: only target plate had pips; only it needs cleanup
     local tp = ns._cachedTargetPlate
     if tp then

@@ -421,6 +421,7 @@ local defaults = {
     classPowerEnergyXOffset = 0,
     classPowerEnergyYOffset = 0,
     classPowerEnergyHideFull = false, -- hide out of combat at rest (energy full, rage empty)
+    classPowerShiftingPower = false,  -- Druid: Shifting Power icon right of the energy bar
     classPowerBorderColor = { r = 0, g = 0, b = 0, a = 1.0 },
     classPowerBorderSize = 1,
     healthBarWidth = 6,
