@@ -924,13 +924,13 @@ local function BuildDisplayBars(parent, y, ctx)
     -- rebuilds the page and, while off, answers to their names in search.
     if ns.NP_ENERGY_BAR then
         local energyOn = DBVal("classPowerEnergyBar") == true
-        -- Position only places the bar beside pips: a warrior has none, a bear druid hides them.
+        -- No Position row for a warrior: its bar takes the pips' place.
         local T = ns.NP_BAR_ONLY and {
                 show = "Show Rage Bar", height = "Rage Bar Height", width = "Rage Bar Width",
                 hide = "Hide When Empty Out of Combat" }
             or select(2, UnitClass("player")) == "DRUID" and {
                 show = "Show Energy / Rage Bar", height = "Energy / Rage Bar Height",
-                pos = "Energy Bar Position", width = "Energy / Rage Bar Width",
+                pos = "Energy / Rage Bar Position", width = "Energy / Rage Bar Width",
                 hide = "Hide When Idle Out of Combat",
                 hideTip = "Hides Energy while full in Cat Form and Rage while empty in Bear Form." }
             or {

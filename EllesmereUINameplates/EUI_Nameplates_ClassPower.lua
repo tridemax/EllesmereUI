@@ -885,8 +885,8 @@ local function UpdateClassPowerOnPlate(plate)
         local eW = math.max(1, math.floor(groupW * ns.GetClassPowerEnergyWidth() / onePx + 0.5)) * onePx
         local eHalf = math.floor((eW / 2) / onePx + 0.5) * onePx
         local eX, eY
-        if pipless then
-            -- in the pips' place: its own anchor and offsets apply only beside pips
+        if ns.NP_BAR_ONLY then
+            -- a warrior's bar takes the pips' place; a bear's keeps its cat-form spot
             eX, eY = cpXOff - eHalf, yDir * cpYOff
         else
             local eEdge = eInner and cpYOff or (cpYOff + scaledH + eGap)
@@ -1022,9 +1022,11 @@ GetClassPowerTopPush = function(plate)
     local cpScale = ns.GetClassPowerScale()
     local cpYOff = ns.GetClassPowerYOffset()
     local eOn = ns.CP_EnergyBarActive()
-    -- Bar on without pips: the bar's height only, 0 in a form with no bar.
+    -- Bar on without pips: 0 in a form with no bar, the bar alone for a warrior,
+    -- the cat-form stack for a bear.
     if ns.NP_ENERGY_BAR and ns.GetClassPowerEnergyBar() == true and Pipless() then
-        return eOn and (ns.GetClassPowerEnergyHeight() + cpYOff) or 0
+        if not eOn then return 0 end
+        if ns.NP_BAR_ONLY then return ns.GetClassPowerEnergyHeight() + cpYOff end
     end
     -- Square-footprint shapes are taller than the flat rectangle pip.
     local h = ns.CP_SHAPE.SQUARE[ns.GetClassPowerShape()] and CP_PIP_W or CP_PIP_H
