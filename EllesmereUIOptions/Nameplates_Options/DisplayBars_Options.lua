@@ -763,13 +763,13 @@ local function BuildDisplayBars(parent, y, ctx)
                   if v == nil then v = defaults.classPowerClassColors end
                   return v and 0.3 or 1
               end },
-            -- WoW Forever: pips keep the class color, the bar takes EUI's Energy or Rage color.
+            -- WoW Forever: EUI's Combo Points color, Rage's for a warrior (ns.CP_ResourceColor).
             { tooltip = ns.NP_ENERGY_BAR and "Resource Color" or "Class Color",
               disabled = classPowerDisabled,
               disabledTooltip = "Show Class Resource",
               getValue = function()
-                  if ns.NP_BAR_ONLY then
-                      local c = ns.CP_EnergyBarColor(Enum.PowerType.Rage)
+                  if ns.NP_ENERGY_BAR then
+                      local c = ns.CP_ResourceColor(ns.NP_BAR_ONLY and Enum.PowerType.Rage or nil)
                       return c[1], c[2], c[3], 1
                   end
                   local _, ct = UnitClass("player")

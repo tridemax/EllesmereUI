@@ -3109,7 +3109,8 @@ local function BuildNameplatePreview(parent, parentW, mode)
             if useClassColors == nil then useClassColors = defaults.classPowerClassColors end
             local cpColor = CP.DEFAULT_COLOR
             if useClassColors then
-                cpColor = CP.CLASS_COLORS[playerClass] or CP.DEFAULT_COLOR
+                cpColor = ns.NP_ENERGY_BAR and ns.CP_ResourceColor()
+                    or CP.CLASS_COLORS[playerClass] or CP.DEFAULT_COLOR
             else
                 local cc = (DB() and DB().classPowerCustomColor) or defaults.classPowerCustomColor
                 cpColor = { cc.r, cc.g, cc.b }
@@ -3310,7 +3311,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
                     end
                     local ePct = 65
                     -- a druid previews cat form
-                    local eColor = useClassColors and ns.CP_EnergyBarColor(
+                    local eColor = useClassColors and ns.CP_ResourceColor(
                         ns.NP_BAR_ONLY and Enum.PowerType.Rage or Enum.PowerType.Energy) or cpColor
                     e:SetMinMaxValues(0, 100)
                     e:SetValue(ePct)

@@ -124,15 +124,23 @@ local function GetClassPipColor(classFile, powerKey)
     return CP_DEFAULT_COLOR
 end
 
--- The bar's Resource Color: EUI's Energy or Rage power color as { r, g, b }.
--- Refilled in place on every call: read it right away.
-local barColors
-function ns.CP_EnergyBarColor(pt)
-    local c = EllesmereUI.GetPowerColor(pt == Enum.PowerType.Rage and "RAGE" or "ENERGY")
+-- Resource Color (WoW Forever) as { r, g, b }: EUI's Combo Points color for the pips
+-- (pt nil), its Energy or Rage color for the bar. Refilled in place: read it right away.
+local resColors
+function ns.CP_ResourceColor(pt)
+    local c
+    if pt == Enum.PowerType.Rage then
+        c = EllesmereUI.GetPowerColor("RAGE")
+    elseif pt == Enum.PowerType.Energy then
+        c = EllesmereUI.GetPowerColor("ENERGY")
+    else
+        c = EllesmereUI.GetClassResourceColor("ComboPoints")
+    end
     if not c then return CP_DEFAULT_COLOR end
-    barColors = barColors or {}
-    local t = barColors[pt]
-    if not t then t = {}; barColors[pt] = t end
+    resColors = resColors or {}
+    local key = pt or "combo"
+    local t = resColors[key]
+    if not t then t = {}; resColors[key] = t end
     t[1], t[2], t[3] = c.r, c.g, c.b
     return t
 end
@@ -738,7 +746,7 @@ local function UpdateClassPowerOnPlate(plate)
 
     local cpColor = CP_DEFAULT_COLOR
     if GetClassPowerClassColors() then
-        cpColor = GetClassPipColor(PLAYER_CLASS)
+        cpColor = ns.NP_ENERGY_BAR and ns.CP_ResourceColor() or GetClassPipColor(PLAYER_CLASS)
     else
         local cc = GetClassPowerCustomColor()
         cpColor = { cc.r, cc.g, cc.b }
@@ -885,7 +893,7 @@ local function UpdateClassPowerOnPlate(plate)
             eX = cpXOff - eHalf + ns.GetClassPowerEnergyXOffset()
             eY = yDir * eEdge + ns.GetClassPowerEnergyYOffset()
         end
-        local eColor = GetClassPowerClassColors() and ns.CP_EnergyBarColor(ePT) or cpColor
+        local eColor = GetClassPowerClassColors() and ns.CP_ResourceColor(ePT) or cpColor
         ns.CP_UpdateEnergyBar(plate, anchorFrame, anchorRelPoint, leftAnchor,
             eX, eY, eW, eH, eColor, bgCol, onePx, ePT)
     else
