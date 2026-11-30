@@ -495,7 +495,7 @@ local function PaintShiftRoom(f)
 end
 
 -- The cooldown is secret in combat: its total picks the alpha through the curve, and
--- the Cooldown's end edge repaints. ignoreGCD: a GCD alone reads as no cooldown.
+-- the Cooldown's end edge sets the icon ready. ignoreGCD: a GCD alone reads as no cooldown.
 local function PaintShiftCooldown(f)
     local d = C_Spell.GetSpellCooldownDuration(SHIFTING_POWER, true)
     local a = 1
@@ -591,7 +591,10 @@ local function BuildShiftIcon(plate)
     local tex = C_Spell.GetSpellTexture(SHIFTING_POWER)
     f.icon:SetTexture(tex)
     f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    -- Draws nothing: it only reports the cooldown's end.
+    -- Draws nothing: it only reports the cooldown's end. That end is the ready edge
+    -- itself, not a cue to re-read: the read can still return the cooldown that just
+    -- ended, and a Cooldown given an ended one may never report again. A later change
+    -- to the cooldown fires SPELL_UPDATE_COOLDOWN, which repaints.
     local cd = CreateFrame("Cooldown", nil, f)
     cd:SetAllPoints()
     cd:SetDrawSwipe(false)
@@ -599,7 +602,7 @@ local function BuildShiftIcon(plate)
     cd:SetDrawBling(false)
     cd:SetHideCountdownNumbers(true)
     cd.noCooldownCount = true  -- no OmniCC text
-    cd:SetScript("OnCooldownDone", function() PaintShiftCooldown(f) end)
+    cd:SetScript("OnCooldownDone", function() f.ready:SetAlpha(1) end)
     f.cd = cd
     shiftIcon = f
     return f
