@@ -934,7 +934,7 @@ local function BuildDisplayBars(parent, y, ctx)
                 hide = "Hide When Idle Out of Combat",
                 hideTip = "Hides Energy while full in Cat Form and Rage while empty in Bear Form.",
                 shift = "Shifting Power Icon",
-                shiftTip = "Shows Shifting Power right of the energy bar in combat, once learned, while it is ready to cast and its 40 Energy would not overcap." }
+                shiftTip = "Shows Shifting Power right of the energy bar in combat, once learned, while it is ready to cast and its 40 Energy would not overcap. Its ring shows your mana, dimmed for the part the cast would spend." }
             or {
                 show = "Show Energy Bar", height = "Energy Bar Height",
                 pos = "Energy Bar Position", width = "Energy Bar Width",

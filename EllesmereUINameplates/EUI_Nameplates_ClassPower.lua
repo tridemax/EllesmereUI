@@ -449,9 +449,34 @@ local SHIFT_ICON = ns.NP_ENERGY_BAR and PLAYER_CLASS == "DRUID"
 local shiftOn = false     -- option on: SPELLS_CHANGED registered (SyncEnergyEvents)
 local shiftKnown = false  -- learned; re-read on SPELLS_CHANGED while shiftOn
 local shiftLive = false   -- shiftOn and shiftKnown: its cooldown, usable and combat events registered
+local shiftIcon           -- one icon, moved to the target plate (ShiftIconOn)
 local shiftReadyCurve     -- total cooldown -> alpha: 1 below 2 s, 0 for the 8 s cooldown
 local shiftMaxEnergy = 100      -- last max energy read while not secret
 local shiftRoomCurve, shiftRoomMax  -- energy % -> alpha: 1 up to max - 40, 0 above
+local shiftCostFrac       -- its mana cost / max mana (ReadShiftCost); nil hides the ring
+
+-- Mana ring: dim up to the current mana, bright up to what the cast leaves. The mana
+-- can be secret: each side holds a quarter of the range, the bright ones shifted by the cost.
+local function PaintShiftMana(f)
+    local ring, frac = f.ring, shiftCostFrac
+    if ring.costFrac ~= frac then
+        ring.costFrac = frac
+        for k = 1, 4 do
+            ring.dim[k]:SetShown(frac ~= nil)
+            if frac then
+                local lo = (k - 1) / 4 + frac
+                ring.lit[k]:SetMinMaxValues(lo, lo + 0.25)
+            end
+        end
+    end
+    if not frac then return end
+    local pct = UnitPowerPercent("player", Enum.PowerType.Mana, true)
+    if type(pct) == "nil" then pct = 0 end
+    for k = 1, 4 do
+        ring.dim[k]:SetValue(pct)
+        ring.lit[k]:SetValue(pct)
+    end
+end
 
 -- The energy can be secret: the curve compares its percent engine-side.
 local function PaintShiftRoom(f)
@@ -486,32 +511,83 @@ local function PaintShiftCooldown(f)
     else
         f.cd:Clear()
     end
-    f.bg:SetAlpha(a)
-    f.icon:SetAlpha(a)
+    f.ready:SetAlpha(a)
 end
 
--- Size and anchor from the plate's last layout (UpdateClassPowerOnPlate).
+-- Size, anchor and colors from the plate's last layout (UpdateClassPowerOnPlate),
+-- applied only when they change. The ring is 3 pixels thick, 1 pixel off the icon's
+-- black border; each side owns one corner and they fill clockwise from the top left.
 local function PlaceShiftIcon(plate, f)
-    local s, px = plate._cpShiftSize, plate._cpShiftPx
-    f:SetSize(s, s)
-    f:ClearAllPoints()
-    f:SetPoint("LEFT", plate._cpEnergy, "RIGHT", plate._cpShiftGap, 0)
-    f.icon:ClearAllPoints()
-    f.icon:SetPoint("TOPLEFT", px, -px)
-    f.icon:SetPoint("BOTTOMRIGHT", -px, px)
+    local bar, s, px, gap = plate._cpEnergy, plate._cpShiftSize, plate._cpShiftPx, plate._cpShiftGap
+    local bh = bar:GetHeight()
+    local L = f.layout
+    if L.bar ~= bar or L.s ~= s or L.px ~= px or L.gap ~= gap or L.bh ~= bh then
+        L.bar, L.s, L.px, L.gap, L.bh = bar, s, px, gap, bh
+        local t, o = 3 * px, 4 * px  -- thickness; offset of the ring's outer edge
+        local len = s + 2 * px + t
+        f:SetSize(s, s)
+        f:ClearAllPoints()
+        -- centered on the bar to the nearest whole pixel
+        f:SetPoint("TOPLEFT", bar, "TOPRIGHT", gap + o, math.floor((s - bh) / 2 / px + 0.5) * px)
+        f.icon:ClearAllPoints()
+        f.icon:SetPoint("TOPLEFT", px, -px)
+        f.icon:SetPoint("BOTTOMRIGHT", -px, px)
+        local ring = f.ring.dim
+        ring[1]:ClearAllPoints(); ring[1]:SetPoint("TOPLEFT", f, "TOPLEFT", -o, o); ring[1]:SetSize(len, t)
+        ring[2]:ClearAllPoints(); ring[2]:SetPoint("TOPRIGHT", f, "TOPRIGHT", o, o); ring[2]:SetSize(t, len)
+        ring[3]:ClearAllPoints(); ring[3]:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", o, -o); ring[3]:SetSize(len, t)
+        ring[4]:ClearAllPoints(); ring[4]:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", -o, -o); ring[4]:SetSize(t, len)
+    end
+    local mc, bg = EllesmereUI.GetPowerColor("MANA"), ns.GetClassPowerBgColor()
+    if L.mr ~= mc.r or L.mg ~= mc.g or L.mb ~= mc.b
+       or L.br ~= bg.r or L.bgr ~= bg.g or L.bb ~= bg.b or L.ba ~= bg.a then
+        L.mr, L.mg, L.mb, L.br, L.bgr, L.bb, L.ba = mc.r, mc.g, mc.b, bg.r, bg.g, bg.b, bg.a
+        local dr, dg, db = EllesmereUI.DarkenColor(mc.r, mc.g, mc.b, 0.5)
+        local ring = f.ring
+        for k = 1, 4 do
+            ring.dim[k]:SetStatusBarColor(dr, dg, db, 1)
+            ring.dim[k]._bg:SetColorTexture(bg.r, bg.g, bg.b, bg.a)
+            ring.lit[k]:SetStatusBarColor(mc.r, mc.g, mc.b, 1)
+        end
+    end
 end
 
 local function BuildShiftIcon(plate)
     local f = CreateFrame("Frame", nil, plate)
     f:SetFrameLevel(plate:GetFrameLevel() + 5)
     f:Hide()
-    -- the energy alpha goes on art, the cooldown alpha on its textures
+    f.layout = {}
+    -- art carries the energy alpha, ready inside it the cooldown alpha
     f.art = CreateFrame("Frame", nil, f)
     f.art:SetAllPoints()
-    f.bg = f.art:CreateTexture(nil, "BACKGROUND")
+    f.ready = CreateFrame("Frame", nil, f.art)
+    f.ready:SetAllPoints()
+    f.bg = f.ready:CreateTexture(nil, "BACKGROUND")
     f.bg:SetAllPoints()
     f.bg:SetColorTexture(0, 0, 0, 1)
-    f.icon = f.art:CreateTexture(nil, "ARTWORK")
+    -- sides 1 to 4: top, right, bottom, left; each bright side is its dim side's child
+    local ring = { dim = {}, lit = {} }
+    for k = 1, 4 do
+        local vert, rev = k == 2 or k == 4, k == 2 or k == 3
+        local dim = CreateFrame("StatusBar", nil, f.ready)
+        dim:Hide()  -- until the cost is read (PaintShiftMana)
+        dim._bg = dim:CreateTexture(nil, "BACKGROUND")
+        dim._bg:SetAllPoints()
+        local lit = CreateFrame("StatusBar", nil, dim)
+        lit:SetAllPoints()
+        for j = 1, 2 do
+            local b = j == 1 and dim or lit
+            b:SetStatusBarTexture(ns.CP_SHAPE.WHITE)
+            b:SetOrientation(vert and "VERTICAL" or "HORIZONTAL")
+            b:SetReverseFill(rev)
+        end
+        -- above the dim fill also where the plate flattens its render layers
+        lit:GetStatusBarTexture():SetDrawLayer("ARTWORK", 1)
+        dim:SetMinMaxValues((k - 1) / 4, k / 4)
+        ring.dim[k], ring.lit[k] = dim, lit
+    end
+    f.ring = ring
+    f.icon = f.ready:CreateTexture(nil, "ARTWORK")
     local tex = C_Spell.GetSpellTexture(SHIFTING_POWER)
     f.icon:SetTexture(tex)
     f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -525,15 +601,27 @@ local function BuildShiftIcon(plate)
     cd.noCooldownCount = true  -- no OmniCC text
     cd:SetScript("OnCooldownDone", function() PaintShiftCooldown(f) end)
     f.cd = cd
-    plate._cpShift = f
-    PlaceShiftIcon(plate, f)
+    shiftIcon = f
     return f
 end
 
--- Shows or hides the icon on the plate's bar. repaint: the cooldown or the max energy
--- may have changed (an icon is also repainted as it shows).
+-- The icon on plate (plate._cpShift), hidden when it comes from another plate.
+local function ShiftIconOn(plate)
+    local f = shiftIcon or BuildShiftIcon(plate)
+    if f.plate ~= plate then
+        if f.plate then f.plate._cpShift = nil end
+        f.plate, plate._cpShift = plate, f
+        f:Hide()
+        f:SetParent(plate)
+        f:SetFrameLevel(plate:GetFrameLevel() + 5)
+    end
+    return f
+end
+
+-- Shows or hides the icon on the plate's bar. repaint: the cooldown may have changed
+-- (an icon is also repainted as it shows).
 local function UpdateShiftIcon(plate, repaint)
-    local f, bar = plate._cpShift, plate._cpEnergy
+    local bar = plate._cpEnergy
     local want = shiftLive and energyInCombat and plate._cpShiftSize
         and bar and bar:IsShown() and bar._pt == Enum.PowerType.Energy
     if want then
@@ -541,13 +629,17 @@ local function UpdateShiftIcon(plate, repaint)
         want = issecretvalue(usable) or usable
     end
     if not want then
-        if f then f:Hide() end
+        if plate._cpShift then plate._cpShift:Hide() end
         return
     end
-    f = f or BuildShiftIcon(plate)
+    local f = ShiftIconOn(plate)
+    PlaceShiftIcon(plate, f)
     if repaint or not f:IsShown() then
         f:Show()
         PaintShiftCooldown(f)
+        PaintShiftRoom(f)
+        PaintShiftMana(f)
+    elseif shiftRoomMax ~= shiftMaxEnergy then
         PaintShiftRoom(f)
     end
 end
@@ -557,11 +649,32 @@ local function RefreshShiftIcon(repaint)
     if tp then UpdateShiftIcon(tp, repaint) end
 end
 
--- UNIT_POWER_FREQUENT path: the energy alpha only.
+-- UNIT_POWER_FREQUENT paths.
 local function RefreshShiftRoom()
-    local tp = ns._cachedTargetPlate
-    local f = tp and tp._cpShift
-    if f and f:IsShown() then PaintShiftRoom(f) end
+    if shiftIcon and shiftIcon:IsShown() then PaintShiftRoom(shiftIcon) end
+end
+
+local function RefreshShiftMana()
+    if shiftIcon and shiftIcon:IsShown() then PaintShiftMana(shiftIcon) end
+end
+
+-- The cast's share of max mana, read while neither is secret. A free cast (a proc) is
+-- skipped: the read can hold for a whole fight.
+local function ReadShiftCost()
+    local maxMana = UnitPowerMax("player", Enum.PowerType.Mana)
+    if issecretvalue(maxMana) or maxMana <= 0 then return end
+    local costs = C_Spell.GetSpellPowerCost(SHIFTING_POWER)
+    if not costs then return end
+    for i = 1, #costs do
+        local c = costs[i]
+        if not issecretvalue(c.type) and c.type == Enum.PowerType.Mana then
+            if not issecretvalue(c.cost) and c.cost > 0 then
+                shiftCostFrac = c.cost / maxMana
+                RefreshShiftMana()
+            end
+            return
+        end
+    end
 end
 
 -- Update pip display on a plate (or hide if plate is nil)
@@ -1029,9 +1142,8 @@ local function UpdateClassPowerOnPlate(plate)
                 if ePT == Enum.PowerType.Energy and not issecretvalue(m) and m > SHIFTING_POWER_ENERGY then
                     shiftMaxEnergy = m
                 end
-                if plate._cpShift then PlaceShiftIcon(plate, plate._cpShift) end
             end
-            UpdateShiftIcon(plate, true)
+            UpdateShiftIcon(plate)
         end
     else
         ns.CP_HideEnergyBar(plate)
@@ -1271,6 +1383,7 @@ local function SyncEnergyEvents(quiet)
         if live then
             w:RegisterEvent("SPELL_UPDATE_COOLDOWN")
             w:RegisterEvent("SPELL_UPDATE_USABLE")
+            ReadShiftCost()
         else
             w:UnregisterEvent("SPELL_UPDATE_COOLDOWN")
             w:UnregisterEvent("SPELL_UPDATE_USABLE")
@@ -1394,20 +1507,27 @@ local function EnableClassPowerWatcher()
                 or event == "UNIT_DISPLAYPOWER" then
                 RefreshClassPowerFull()
             elseif event == "UNIT_POWER_FREQUENT" then
-                if issecretvalue(powerToken) or powerToken == "ENERGY" or powerToken == "RAGE" then
+                local secret = issecretvalue(powerToken)
+                if secret or powerToken == "ENERGY" or powerToken == "RAGE" then
                     ns.CP_RefreshEnergyValue()
                     if shiftLive then RefreshShiftRoom() end
                 end
+                if shiftLive and (secret or powerToken == "MANA") then RefreshShiftMana() end
             elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
                 -- registered here only for Hide When Full and the Shifting Power icon (SyncEnergyEvents)
                 energyInCombat = event == "PLAYER_REGEN_DISABLED"
                 ns.CP_RefreshEnergyValue()
-                if shiftLive then RefreshShiftIcon() end
+                if shiftLive then
+                    ReadShiftCost()
+                    RefreshShiftIcon()
+                end
             elseif event == "SPELLS_CHANGED" then
                 local known = C_SpellBook.IsSpellKnown(SHIFTING_POWER) == true
                 if known ~= shiftKnown then
                     shiftKnown = known
                     SyncEnergyEvents()
+                elseif shiftLive then
+                    ReadShiftCost()
                 end
             elseif event == "SPELL_UPDATE_USABLE" then
                 RefreshShiftIcon()
@@ -1419,6 +1539,9 @@ local function EnableClassPowerWatcher()
                 end
             elseif event == "UNIT_POWER_UPDATE" and Pipless() then
                 -- no pips to repaint: UNIT_POWER_FREQUENT updates the bar
+            elseif event == "UNIT_MAXPOWER" then
+                if shiftLive then ReadShiftCost() end
+                RefreshClassPower()
             else
                 RefreshClassPower()
             end
