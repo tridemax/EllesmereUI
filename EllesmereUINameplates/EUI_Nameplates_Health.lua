@@ -178,6 +178,9 @@ function NameplateFrame:UpdateHealthValues()
     end
     end -- lean-gate else (full absorb path)
 
+    -- DoT Forecast: after the health value, as it anchors to the fill.
+    if ns._dfOn then ns.DF_Paint(self, maxHealth) end
+
     -- Hash line positioning (target only). PERF: uses cached _isTarget, not UnitIsUnit per tick.
     local hlEnabled = (p and p.hashLineEnabled)
     local hlPct = (p and p.hashLinePercent) or defaults.hashLinePercent

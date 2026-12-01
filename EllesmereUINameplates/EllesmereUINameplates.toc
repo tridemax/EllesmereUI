@@ -20,6 +20,7 @@ EUI_Nameplates_ClassPower.lua
 EUI_Nameplates_Colors.lua
 EUI_Nameplates_Plate.lua
 EUI_Nameplates_Health.lua
+EUI_Nameplates_DotForecast.lua
 EUI_Nameplates_Name.lua
 EUI_Nameplates_Cast.lua
 EUI_Nameplates_Events.lua

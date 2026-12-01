@@ -259,6 +259,7 @@ function npAddon:OnEnable()
     -- PreSeedSpecProfile / the spec preset above may have changed the type scales.
     if ns.NP_RefreshTypeScaleSetting then ns.NP_RefreshTypeScaleSetting() end
     if ns.RangeText_Apply then ns.RangeText_Apply() end
+    if ns.DF_Apply then ns.DF_Apply() end
     -- Debuff coloring last: it reads the final profile, and Color Border reads
     -- the plate style, which latches for the session on its first read.
     if ns.DebuffColors_Refresh then ns.DebuffColors_Refresh() end

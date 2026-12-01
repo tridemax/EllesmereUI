@@ -566,9 +566,9 @@ local function BuildGeneralPage(pageName, parent, yOffset)
             "Scales the nameplates of non-elite enemies in dungeons only; 100% = no change."));  y = y - h
 
     -- Row 7: Show Enemy Pet Nameplates | the class option, if any. Hide Copies
-    -- of Blood Plague (Blood Death Knight only) and Show Sunder Armor (WoW Forever
-    -- warriors only) are not built at all for anyone else -- each only affects
-    -- that class's debuff.
+    -- of Blood Plague (Blood Death Knight only), Show Sunder Armor (WoW Forever
+    -- warriors only) and DoT Damage Forecast (WoW Forever druids only) are not
+    -- built at all for anyone else -- each only affects that class's spells.
     local classCfg
     do
         local _, classFile = UnitClass("player")
@@ -589,6 +589,14 @@ local function BuildGeneralPage(pageName, parent, yOffset)
                   setValue=function(v)
                     DB().showSunderArmor = v
                     if ns.NPC_ReloadAll then ns.NPC_ReloadAll() end
+                  end }
+        elseif EllesmereUI.IS_FOREVER and classFile == "DRUID" then
+            classCfg = { type="toggle", text="DoT Damage Forecast",
+                  tooltip="Stripes the part of an enemy's health that your Rake, Rip and Moonfire have yet to deal. It follows your own casts and waits for the debuff to land, so a miss, dodge or parry shows nothing; a DoT removed early still shows until it would have ended.",
+                  getValue=function() return DBVal("dotForecast") == true end,
+                  setValue=function(v)
+                    DB().dotForecast = v
+                    if ns.DF_Apply then ns.DF_Apply() end
                   end }
         end
     end
