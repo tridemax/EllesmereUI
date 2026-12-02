@@ -593,6 +593,7 @@ local defaults = {
     hideBloodPlagueCopies = true,  -- Extras (Blood DK only): collapse the Blood Plague copies to one debuff icon
     showSunderArmor = false,  -- Extras (Forever warriors only): Sunder Armor from any warrior on enemy plates
     dotForecast = false,  -- Extras (Forever druids only): stripes the damage your DoTs have yet to deal
+    dotForecastColor = { r = 1, g = 1, b = 1, a = 0.55 },
     dispelGlow = false,
     dispelGlowStyle = 2,
     -- Swatch display only: the getter returns nil while the user has never

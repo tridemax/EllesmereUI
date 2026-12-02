@@ -953,6 +953,7 @@ local function ApplyHealthBarTexture(plate)
     if plate.absorb and plate._absFill ~= health:GetStatusBarTexture() then
         ns.NP_LayoutAbsorbBars(plate, health, plate._absEdge)
     end
+    if plate._dfBar then ns.DF_Fit(plate) end
     if plate.castTintInt then ns.NP_LayoutCastTints(plate) end
     -- Blizzard Style: the user's fill under the stock background art, plus
     -- the bar's inner shadow (re-sized here on every appearance pass). The
@@ -1020,6 +1021,8 @@ function ns.NP_ApplyRounding(plate, part, cornersOnly)
         HP_ROOTS[1], HP_ROOTS[2] = plate.targetClipFill, plate.targetClipBg
         HP_ROOTS[3], HP_ROOTS[4] = plate.focusClipFill, plate.focusClipBg
         HP_ROOTS[5], HP_ROOTS[6] = plate.hoverClipFill, plate.hoverClipBg
+        -- DoT Forecast stripes (built on first use, nil until then)
+        HP_ROOTS[7] = plate._dfClip
         -- A cast show / hide moves the corners alone while every other input
         -- of the plate's last full pass still holds (radius, style, shape,
         -- each body texture and root): the kit then reshapes without walking
@@ -1034,7 +1037,7 @@ function ns.NP_ApplyRounding(plate, part, cornersOnly)
                 if lt[i] ~= HP_TEX[i] then same = false; break end
             end
             if same then
-                for i = 1, 6 do
+                for i = 1, 7 do
                     if lr[i] ~= HP_ROOTS[i] then same = false; break end
                 end
             end
@@ -1048,7 +1051,7 @@ function ns.NP_ApplyRounding(plate, part, cornersOnly)
             last.radius, last.style, last.shape = radius, style, shape
             local lt, lr = last.tex, last.roots
             for i = 1, 9 do lt[i] = HP_TEX[i] end
-            for i = 1, 6 do lr[i] = HP_ROOTS[i] end
+            for i = 1, 7 do lr[i] = HP_ROOTS[i] end
         end
     end
     local cast = plate.cast

@@ -11,7 +11,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --                  than (the shape's short side - 1) / 2
 --    opts.style    the border style key; only Solid, Glow and Shadow round
 --                  (EllesmereUI.RoundedStyleOK), any other style removes it
---    opts.roots    up to 6 frames whose Texture regions (recursively) form
+--    opts.roots    up to 7 frames whose Texture regions (recursively) form
 --                  the body; nil slots are fine
 --    opts.textures up to 9 single textures of the body; nil slots are fine
 --    opts.border   the frame EllesmereUI.ApplyBorderStyle draws on (optional)
@@ -298,7 +298,7 @@ local function MaskBody(st, roots, singles, radius, cont, skip)
     st.gen = gen
     local masked = st.masked
     wMasked, wMask, wGen, wSkip, wMissed = masked, m, gen, skip, false
-    for i = 1, 6 do -- fixed slots: roots may hold nils
+    for i = 1, 7 do -- fixed slots: roots may hold nils
         local root = roots[i]
         if root then Walk(root) end
     end

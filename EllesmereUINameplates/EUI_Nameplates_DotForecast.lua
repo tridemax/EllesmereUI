@@ -2,8 +2,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_Nameplates_DotForecast.lua
 --
---  DoT Forecast (WoW Forever druids, Extras, default off): stripes the part of
---  an enemy's health that the player's Rake, Rip and Moonfire have yet to deal.
+--  DoT Forecast (WoW Forever druids on English clients, Extras, default off):
+--  stripes the part of an enemy's health that the player's Rake, Rip and
+--  Moonfire have yet to deal.
 --
 --  Forever hides enemy health, target auras (they error in combat) and the
 --  combat log, so DoTs are tracked from the player's own casts: the live spell
@@ -22,13 +23,17 @@ local I = ns._npInternals
 if not I or I.broken then return end
 
 local IsSecret = issecretvalue or function() return false end
-local GetTime, UnitGUID, UnitExists, UnitCanAttack = GetTime, UnitGUID, UnitExists, UnitCanAttack
+local GetTime, UnitGUID, UnitExists, UnitCanAttack, UnitName = GetTime, UnitGUID, UnitExists, UnitCanAttack, UnitName
 local UnitHealthMax = UnitHealthMax
 local pairs, next, type, tonumber, pcall, floor = pairs, next, type, tonumber, pcall, math.floor
 local tremove = table.remove
+local defaults = I.defaults
 
 local p
 I.profileSetters[#I.profileSetters + 1] = function(v) p = v end
+
+-- Descriptions are read by number position, known for English only.
+ns.DF_Supported = ({ enUS = true, enGB = true })[GetLocale()] == true
 
 -- base: rank 1 spell (ranks share its name); period: seconds per tick.
 -- amount, duration: positions of those numbers in the description.
@@ -50,14 +55,19 @@ local SLACK = 0.2
 local EXPIRE_GRACE = 0.5
 
 local STRIPE_TEX = ns.NP_ABSORB_STYLE_TEX.striped
-local STRIPE_R, STRIPE_G, STRIPE_B, STRIPE_A = 1, 1, 1, 0.55
+local colorR, colorG, colorB, colorA  -- painted color (ApplyColor)
+do
+    local c = defaults.dotForecastColor
+    colorR, colorG, colorB, colorA = c.r, c.g, c.b, c.a
+end
 
 local byName          -- [spell name] = DOTS entry
 -- [GUID] = { [DOTS entry] = { t0, period, ticks, perTick | byLeft } };
 -- byLeft[ticks left] = remaining damage, possibly secret.
 local records = {}
-local pending         -- combo DoT between SENT and SUCCEEDED
+local pending         -- tracked DoT between SENT and SUCCEEDED
 local comboCurves = {}  -- [ticks left] = step curve
+local built = {}      -- [plate] = true once it holds forecast frames
 local castFrame = CreateFrame("Frame")  -- no events while the feature is off
 
 -------------------------------------------------------------------------------
@@ -89,11 +99,13 @@ local function Remaining(unit)
     return plain, secret, hasSecret
 end
 
+-- Full health-bar size, so values share the health bar's scale.
 local function NewStripeBar(plate, parent)
+    local health = plate.health
     local bar = CreateFrame("StatusBar", nil, parent)
     bar:SetReverseFill(true)
     bar:SetStatusBarTexture(STRIPE_TEX)
-    bar:SetStatusBarColor(STRIPE_R, STRIPE_G, STRIPE_B, STRIPE_A)
+    bar:SetStatusBarColor(colorR, colorG, colorB, colorA)
     local fill = bar:GetStatusBarTexture()
     if fill then
         -- Plates flatten render layers: the sublevel puts it above the absorb fill (1).
@@ -101,11 +113,44 @@ local function NewStripeBar(plate, parent)
         if plate._absorbMask then fill:AddMaskTexture(plate._absorbMask) end
     end
     bar:SetFrameLevel(parent:GetFrameLevel())
+    bar:SetSize(health:GetWidth(), health:GetHeight())
     bar:SetMinMaxValues(0, 1)
     bar:SetValue(0)
     return bar
 end
 
+-- mode "stack" rides the plain bar's fill, "edge" the health fill.
+local function AnchorCombo(plate, mode)
+    local cb = plate._dfCombo
+    local to = mode == "stack" and plate._dfBar:GetStatusBarTexture() or plate._dfFill
+    local side = mode == "stack" and "LEFT" or "RIGHT"
+    cb:ClearAllPoints()
+    cb:SetPoint("TOPRIGHT", to, "TOP" .. side, 0, 0)
+    cb:SetPoint("BOTTOMRIGHT", to, "BOTTOM" .. side, 0, 0)
+    plate._dfComboMode = mode
+end
+
+--- Sizes plate's forecast bars to its health bar and anchors them to the
+--- health fill. ApplyHealthBarTexture runs it after every resize and texture
+--- swap (a swap mints a new fill object).
+function ns.DF_Fit(plate)
+    local health, clip, bar, cb = plate.health, plate._dfClip, plate._dfBar, plate._dfCombo
+    local w, h = health:GetWidth(), health:GetHeight()
+    bar:SetSize(w, h)
+    if cb then cb:SetSize(w, h) end
+    local fill = health:GetStatusBarTexture()
+    if plate._dfFill == fill then return end
+    plate._dfFill = fill
+    clip:ClearAllPoints()
+    clip:SetPoint("TOPLEFT", health, "TOPLEFT", 0, 0)
+    clip:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", 0, 0)
+    bar:ClearAllPoints()
+    bar:SetPoint("TOPRIGHT", fill, "TOPRIGHT", 0, 0)
+    bar:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", 0, 0)
+    if plate._dfComboMode == "edge" then AnchorCombo(plate, "edge") end
+end
+
+-- Each new stripe fill joins the rounded body (NP_ApplyRounding).
 local function Build(plate)
     local health = plate.health
     local clip = CreateFrame("Frame", nil, health)
@@ -114,42 +159,21 @@ local function Build(plate)
     clip:Hide()  -- the clip carries visibility; its bars stay shown
     plate._dfClip = clip
     plate._dfBar = NewStripeBar(plate, clip)
+    built[plate] = true
+    if plate._npRounded then ns.NP_ApplyRounding(plate, "health") end
     return plate._dfBar
 end
 
--- Re-run when the health fill object changes: a texture swap creates a new one.
-local function Layout(plate, health, fill)
-    local clip, bar = plate._dfClip, plate._dfBar
-    clip:ClearAllPoints()
-    clip:SetPoint("TOPLEFT", health, "TOPLEFT", 0, 0)
-    clip:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", 0, 0)
-    bar:ClearAllPoints()
-    bar:SetPoint("TOPRIGHT", fill, "TOPRIGHT", 0, 0)
-    bar:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", 0, 0)
-    plate._dfFill = fill
-    plate._dfComboMode = nil
-end
-
 -- Call after the plain bar took its value: "stack" rides its fill.
-local function PaintCombo(plate, fill, w, h, maxHealth, plain, secret)
+local function PaintCombo(plate, maxHealth, plain, secret)
     local cb = plate._dfCombo
     if not cb then
         cb = NewStripeBar(plate, plate._dfClip)
         plate._dfCombo = cb
+        if plate._npRounded then ns.NP_ApplyRounding(plate, "health") end
     end
     local mode = plain > 0 and "stack" or "edge"
-    if mode == "stack" or plate._dfComboMode ~= mode then
-        local to = mode == "stack" and plate._dfBar:GetStatusBarTexture() or fill
-        local side = mode == "stack" and "LEFT" or "RIGHT"
-        cb:ClearAllPoints()
-        cb:SetPoint("TOPRIGHT", to, "TOP" .. side, 0, 0)
-        cb:SetPoint("BOTTOMRIGHT", to, "BOTTOM" .. side, 0, 0)
-        plate._dfComboMode = mode
-    end
-    if plate._dfComboW ~= w or plate._dfComboH ~= h then
-        cb:SetSize(w, h)
-        plate._dfComboW, plate._dfComboH = w, h
-    end
+    if mode == "stack" or plate._dfComboMode ~= mode then AnchorCombo(plate, mode) end
     cb:SetMinMaxValues(0, maxHealth)
     cb:SetValue(secret)
     if not plate._dfComboShown then
@@ -178,19 +202,11 @@ function ns.DF_Paint(plate, maxHealth)
         plate._dfClip:Show()
         plate._dfShown = true
     end
-    local health = plate.health
-    local fill = health:GetStatusBarTexture()
-    if plate._dfFill ~= fill then Layout(plate, health, fill) end
-    -- Full health-bar width, so values share the health bar's scale.
-    local w, h = health:GetWidth(), health:GetHeight()
-    if plate._dfW ~= w or plate._dfH ~= h then
-        bar:SetSize(w, h)
-        plate._dfW, plate._dfH = w, h
-    end
+    if not plate._dfFill then ns.DF_Fit(plate) end
     bar:SetMinMaxValues(0, maxHealth)
     bar:SetValue(plain)
     if hasSecret then
-        PaintCombo(plate, fill, w, h, maxHealth, plain, secret)
+        PaintCombo(plate, maxHealth, plain, secret)
     elseif plate._dfComboShown then
         plate._dfCombo:Hide()
         plate._dfComboShown = nil
@@ -206,6 +222,17 @@ local function RepaintGuid(guid)
                 ns.DF_Paint(plate, UnitHealthMax(unit))
             end
         end
+    end
+end
+
+local function ApplyColor()
+    local c, d = (p and p.dotForecastColor) or defaults.dotForecastColor, defaults.dotForecastColor
+    local r, g, b, a = c.r or d.r, c.g or d.g, c.b or d.b, c.a or d.a
+    if r == colorR and g == colorG and b == colorB and a == colorA then return end
+    colorR, colorG, colorB, colorA = r, g, b, a
+    for plate in pairs(built) do
+        plate._dfBar:SetStatusBarColor(r, g, b, a)
+        if plate._dfCombo then plate._dfCombo:SetStatusBarColor(r, g, b, a) end
     end
 end
 
@@ -239,6 +266,16 @@ local function TargetGUID()
     local guid = UnitGUID("target")
     if IsSecret(guid) or guid == nil then return nil end
     return guid
+end
+
+-- False when SENT names a unit other than the target (an @mouseover or
+-- @focus macro); an unreadable name trusts the target.
+local function AtTarget(sentName)
+    if IsSecret(sentName) or type(sentName) ~= "string" or sentName == "" then return true end
+    local name, realm = UnitName("target")
+    if IsSecret(name) or IsSecret(realm) or type(name) ~= "string" then return true end
+    if sentName == name then return true end
+    return type(realm) == "string" and realm ~= "" and sentName == name .. "-" .. realm
 end
 
 local function Commit(guid, def, rec)
@@ -313,9 +350,8 @@ end
 local function ComboByLeft(amounts, ticks)
     local byLeft = {}
     local cp = GetComboPoints and GetComboPoints("player", "target")
-    if not IsSecret(cp) and cp ~= nil then
+    if not IsSecret(cp) and type(cp) == "number" and amounts[cp] then
         local amount = amounts[cp]
-        if not amount then return nil end
         for left = 1, ticks do byLeft[left] = amount * left / ticks end
         return byLeft
     end
@@ -339,53 +375,58 @@ local function ComboByLeft(amounts, ticks)
     return byLeft
 end
 
--- Combo DoTs read their points here, before the server spends them.
-local function OnSent(castGUID, spellID)
-    pending = nil
-    local def = DefFor(spellID)
-    if not (def and def.combo) or IsSecret(castGUID) or castGUID == nil then return end
-    local guid = TargetGUID()
-    if not guid then return end
-    local nums = Description(spellID)
-    if not nums then return end
-    local amounts, duration = ComboAmounts(nums)
-    if not amounts or duration < def.period then return end
-    local ticks = floor(duration / def.period + 0.5)
-    local byLeft = ComboByLeft(amounts, ticks)
-    if not byLeft then return end
-    pending = { castGUID = castGUID, guid = guid, def = def,
-                rec = { period = def.period, ticks = ticks, byLeft = byLeft } }
+local function Ticks(def, duration)
+    return floor(duration / def.period + 0.5)
 end
 
-local function OnSucceeded(castGUID, spellID)
+-- The record for a cast about to go out, t0 left for SUCCEEDED.
+local function NewRecord(def, nums)
+    if def.combo then
+        local amounts, duration = ComboAmounts(nums)
+        if not amounts or duration < def.period then return nil end
+        local ticks = Ticks(def, duration)
+        local byLeft = ComboByLeft(amounts, ticks)
+        if not byLeft then return nil end
+        return { period = def.period, ticks = ticks, byLeft = byLeft }
+    end
+    local total, duration = nums[def.amount], nums[def.duration]
+    if not (total and duration and total > 0 and duration >= def.period) then return nil end
+    local ticks = Ticks(def, duration)
+    return { period = def.period, ticks = ticks, perTick = total / ticks }
+end
+
+-- Target, description and combo points are read here: by SUCCEEDED the
+-- target may have changed and the points are spent. Other spells leave a
+-- pending DoT alone (a macro's /use between its SENT and SUCCEEDED).
+local function OnSent(sentName, castGUID, spellID)
     local def = DefFor(spellID)
     if not def then return end
-    if def.combo then
-        local pend = pending
-        pending = nil
-        if not pend or pend.def ~= def or IsSecret(castGUID) or castGUID == nil
-           or pend.castGUID ~= castGUID then return end
-        pend.rec.t0 = GetTime()
-        Await(pend.guid, def, pend.rec)
-        return
-    end
+    pending = nil
+    if IsSecret(castGUID) or castGUID == nil then return end
     local guid = TargetGUID()
-    if not guid then return end
+    if not guid or not AtTarget(sentName) then return end
     local nums = Description(spellID)
     if not nums then return end
-    local total, duration = nums[def.amount], nums[def.duration]
-    if not (total and duration and total > 0 and duration >= def.period) then return end
-    local ticks = floor(duration / def.period + 0.5)
-    Await(guid, def, { t0 = GetTime(), period = def.period, ticks = ticks, perTick = total / ticks })
+    local rec = NewRecord(def, nums)
+    if not rec then return end
+    pending = { castGUID = castGUID, guid = guid, def = def, rec = rec }
+end
+
+local function OnSucceeded(castGUID)
+    local pend = pending
+    if not pend or IsSecret(castGUID) or pend.castGUID ~= castGUID then return end
+    pending = nil
+    pend.rec.t0 = GetTime()
+    Await(pend.guid, pend.def, pend.rec)
 end
 
 castFrame:SetScript("OnEvent", function(_, event, _, a2, a3, a4)
     if event == "UNIT_AURA" then
         OnTargetAura(a2)             -- unit, updateInfo
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
-        OnSucceeded(a2, a3)          -- unit, castGUID, spellID
+        OnSucceeded(a2)              -- unit, castGUID, spellID
     else
-        OnSent(a3, a4)               -- unit, target name, castGUID, spellID
+        OnSent(a2, a3, a4)           -- unit, target name, castGUID, spellID
     end
 end)
 
@@ -404,9 +445,10 @@ local function BuildNames()
     end
 end
 
---- Applies the dotForecast setting; ns._dfOn gates the health paint hook.
+--- Applies the dotForecast settings; ns._dfOn gates the health paint hook.
 function ns.DF_Apply()
-    local on = EllesmereUI.IS_FOREVER == true and p ~= nil and p.dotForecast == true
+    ApplyColor()
+    local on = EllesmereUI.IS_FOREVER == true and ns.DF_Supported and p ~= nil and p.dotForecast == true
     if on then
         if not byName then BuildNames() end
         on = next(byName) ~= nil
@@ -424,7 +466,8 @@ function ns.DF_Apply()
         for i = #waiting, 1, -1 do waiting[i] = nil end
         lastAuraGuid = nil
         for guid in pairs(records) do records[guid] = nil end
-        for _, plate in pairs(ns.plates) do
+        -- Pooled plates too: with the paint off, a reused plate keeps its stripes.
+        for plate in pairs(built) do
             if plate._dfShown then
                 plate._dfClip:Hide()
                 plate._dfShown = nil

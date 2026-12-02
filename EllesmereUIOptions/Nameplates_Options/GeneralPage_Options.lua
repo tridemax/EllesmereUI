@@ -567,9 +567,10 @@ local function BuildGeneralPage(pageName, parent, yOffset)
 
     -- Row 7: Show Enemy Pet Nameplates | the class option, if any. Hide Copies
     -- of Blood Plague (Blood Death Knight only), Show Sunder Armor (WoW Forever
-    -- warriors only) and DoT Damage Forecast (WoW Forever druids only) are not
-    -- built at all for anyone else -- each only affects that class's spells.
-    local classCfg
+    -- warriors only) and DoT Damage Forecast (WoW Forever druids on English
+    -- clients) are not built at all for anyone else -- each only affects that
+    -- class's spells.
+    local classCfg, forecastRow
     do
         local _, classFile = UnitClass("player")
         local specIdx = C_SpecializationInfo.GetSpecialization()
@@ -590,13 +591,17 @@ local function BuildGeneralPage(pageName, parent, yOffset)
                     DB().showSunderArmor = v
                     if ns.NPC_ReloadAll then ns.NPC_ReloadAll() end
                   end }
-        elseif EllesmereUI.IS_FOREVER and classFile == "DRUID" then
+        elseif EllesmereUI.IS_FOREVER and classFile == "DRUID" and ns.DF_Supported then
+            forecastRow = true
             classCfg = { type="toggle", text="DoT Damage Forecast",
                   tooltip="Stripes the part of an enemy's health that your Rake, Rip and Moonfire have yet to deal. It follows your own casts and waits for the debuff to land, so a miss, dodge or parry shows nothing; a DoT removed early still shows until it would have ended.",
                   getValue=function() return DBVal("dotForecast") == true end,
                   setValue=function(v)
                     DB().dotForecast = v
                     if ns.DF_Apply then ns.DF_Apply() end
+                    -- The inline color swatch greys with the toggle.
+                    local rl = EllesmereUI._widgetRefreshList
+                    if rl then for i = 1, #rl do rl[i]() end end
                   end }
         end
     end
@@ -610,7 +615,39 @@ local function BuildGeneralPage(pageName, parent, yOffset)
           tooltip="Toggle visibility of enemy pet nameplates." }
     -- (also found by the section name it is known under)
     SearchWords(petsCfg.text, SECTION_MISC, petsCfg.tooltip, "OTHER NAMEPLATES")
-    _, h = W:DualRow(parent, y, petsCfg, classCfg or EllesmereUI.BlankRowCfg());  y = y - h
+    local classRow
+    classRow, h = W:DualRow(parent, y, petsCfg, classCfg or EllesmereUI.BlankRowCfg());  y = y - h
+
+    -- Inline stripe color on DoT Damage Forecast; greys out while it is off.
+    if forecastRow and not EllesmereUI._prebuilding then
+        local rightRgn = classRow._rightRegion
+        local ctrl = rightRgn and rightRgn._control
+        if ctrl and EllesmereUI.BuildColorSwatch then
+            local function forecastOff() return DBVal("dotForecast") ~= true end
+            local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
+                rightRgn, classRow:GetFrameLevel() + 3,
+                function()
+                    local c, d = DBVal("dotForecastColor") or defaults.dotForecastColor, defaults.dotForecastColor
+                    return c.r or d.r, c.g or d.g, c.b or d.b, c.a or d.a
+                end,
+                function(r, g, b, a)
+                    DB().dotForecastColor = { r = r, g = g, b = b, a = a }
+                    if ns.DF_Apply then ns.DF_Apply() end
+                end, true, 20)
+            PP.Point(swatch, "RIGHT", ctrl, "LEFT", -12, 0)
+            rightRgn._lastInline = swatch
+            swatch:SetScript("OnEnter", function(s) EllesmereUI.ShowWidgetTooltip(s, "Stripe Color") end)
+            swatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+            EllesmereUI.RegisterWidgetRefresh(function()
+                local off = forecastOff()
+                swatch:SetAlpha(off and 0.15 or 1)
+                swatch:EnableMouse(not off)
+                updateSwatch()
+            end)
+            swatch:SetAlpha(forecastOff() and 0.15 or 1)
+            swatch:EnableMouse(not forecastOff())
+        end
+    end
 
     return math.abs(y)
 end
