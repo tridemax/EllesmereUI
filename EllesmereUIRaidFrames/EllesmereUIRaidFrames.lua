@@ -560,6 +560,9 @@ local defaults = {
         healPrediction   = (EllesmereUI.IS_FOREVER == true),
         healPredOpacity  = 75,
         healPredColor    = { r = 102/255, g = 243/255, b = 102/255 },
+        -- WoW Forever HoT Forecast (EUI_RaidFrames_HotForecast.lua); its
+        -- unset hotForecastColor is EllesmereUI.HotForecast.DEFAULT_COLOR.
+        hotForecast      = false,
         -- Absorb / heal absorb placement, independent per bar: "overlay" (over
         -- the health fill, default), "right" / "left" (from that frame edge).
         absorbEdgeMode     = "overlay",

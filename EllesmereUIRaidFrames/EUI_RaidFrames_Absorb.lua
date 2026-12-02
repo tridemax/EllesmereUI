@@ -2,8 +2,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_RaidFrames_Absorb.lua
 --
---  Absorb styles, the absorb, heal absorb and heal prediction bars, their
---  position and UpdateAbsorb.
+--  Absorb styles, the absorb, heal absorb and heal prediction bars, the WoW
+--  Forever HoT Forecast bar, their position and UpdateAbsorb.
 --  Reads the earlier Raid Frames files through ns and ns._internals.
 -------------------------------------------------------------------------------
 local _, ns = ...
@@ -13,6 +13,7 @@ if not I or I.broken then return end
 I.broken = true
 
 local UnitHealthMax         = UnitHealthMax
+local UnitIsDeadOrGhost     = UnitIsDeadOrGhost
 local UnitGetTotalAbsorbs   = UnitGetTotalAbsorbs
 local UnitGetTotalHealAbsorbs = UnitGetTotalHealAbsorbs
 local issecretvalue         = issecretvalue
@@ -149,6 +150,68 @@ ns.ApplyMaxHealthStyle = function(bar, style, settings)
     EllesmereUI.ApplyMaxHealthStyle(bar, style or "maxHealthStripes", settings, ns.ResolveAbsorbStyleTex)
     ns.RF_ApplyFillRotation(bar)
 end
+
+-------------------------------------------------------------------------------
+--  HoT Forecast bar (WoW Forever; EUI_RaidFrames_HotForecast.lua paints it):
+--  tiled stripes past the heal prediction (from the health edge while that is
+--  hidden), built on first enable. While the stripes show, AnchorHotBar runs
+--  after each heal prediction value and show / hide (AGENTS.md: frames
+--  positioned by a StatusBar fill). The anchors read the stamps
+--  ReanchorAbsorbToFill leaves (_axisVert, _hpEdgeA/B).
+-------------------------------------------------------------------------------
+-- Seats bar at the start of the fill axis, on to's corners a and b.
+local function AnchorAt(bar, ab, to, a, b)
+    bar:ClearAllPoints()
+    if ab._axisVert then
+        bar:SetPoint("BOTTOMLEFT", to, a, 0, 0)
+        bar:SetPoint("BOTTOMRIGHT", to, b, 0, 0)
+    else
+        bar:SetPoint("TOPLEFT", to, a, 0, 0)
+        bar:SetPoint("BOTTOMLEFT", to, b, 0, 0)
+    end
+end
+
+local function AnchorHealPred(ab)
+    AnchorAt(ab._healPred, ab, ab._hpBar:GetStatusBarTexture(), ab._hpEdgeA, ab._hpEdgeB)
+end
+
+local function AnchorHotBar(ab)
+    local hpd = ab._healPred
+    if hpd and hpd._vis then
+        -- The prediction fills up (vertical) or right, always.
+        local a, b = "TOPRIGHT", "BOTTOMRIGHT"
+        if ab._axisVert then a, b = "TOPLEFT", "TOPRIGHT" end
+        AnchorAt(ab._hot, ab, hpd:GetStatusBarTexture(), a, b)
+    else
+        AnchorAt(ab._hot, ab, ab._hpBar:GetStatusBarTexture(), ab._hpEdgeA, ab._hpEdgeB)
+    end
+end
+ns.RF_AnchorHotBar = AnchorHotBar
+
+--- Builds ab's HoT Forecast bar (hidden); the caller re-runs the button's
+--- rounding when the bar comes after its styling pass.
+local function BuildHotBar(ab)
+    local hp = ab._hpBar
+    local bar = CreateFrame("StatusBar", nil, ab._missClip)
+    bar:SetStatusBarTexture(EllesmereUI.HotForecast.STRIPE_TEX)
+    local fill = bar:GetStatusBarTexture()
+    if fill then
+        fill:SetDrawLayer("ARTWORK", 2)
+        fill:SetHorizTile(true); fill:SetVertTile(true)
+        fill:AddMaskTexture(ab._absorbMask)
+    end
+    bar:SetReverseFill(false)
+    bar:SetOrientation(ab._axisVert and "VERTICAL" or "HORIZONTAL")
+    ns.RF_ApplyFillRotation(bar)
+    bar:SetFrameLevel(hp:GetFrameLevel() + 3)
+    bar:SetMinMaxValues(0, 1)
+    bar:SetValue(0)
+    bar:Hide()
+    ab._hot = bar
+    if ab._hpEdgeA then AnchorHotBar(ab) end
+    return bar
+end
+ns.RF_BuildHotBar = BuildHotBar
 
 -------------------------------------------------------------------------------
 --  Create absorb bar (dual clip-frame, secret-value safe). Matches UnitFrames
@@ -319,6 +382,7 @@ local function CreateAbsorbBar(button, healthBar)
         backfillBar._axisVert = isVert  -- read by the Blizzard Glow Line (hidden on a vertical fill)
         -- The fill's two HP-edge corners: every fill anchor below is on one of these.
         local hpA, hpB = ns.RF_HpEdge(isVert, isInvert)
+        backfillBar._hpEdgeA, backfillBar._hpEdgeB = hpA, hpB
         -- Overlay Reverse (Full): Overlay Reverse, plus the forward bar filling from the bar's
         -- ORIGIN edge (left; bottom when vertical -- frame edges, so Inverted Fill leaves them
         -- alone), so missClip shows the absorb exceeding current health past the seam instead
@@ -335,14 +399,16 @@ local function CreateAbsorbBar(button, healthBar)
         ns.RF_RefreshBarTints(healthBar)
         ns.RF_TexBgApply(button, d, healthBar, vs)
         -- Indexed, not ipairs: a nil entry must not end the walk early.
-        local axisBars = { backfillBar, forwardBar, healAbsorbBar, healPredBar, reducedBar }
-        for i = 1, 5 do
+        local axisBars = { backfillBar, forwardBar, healAbsorbBar, healPredBar, reducedBar, backfillBar._hot }
+        for i = 1, 6 do
             local b = axisBars[i]
             if b then
                 b:SetOrientation(isVert and "VERTICAL" or "HORIZONTAL")
                 ns.RF_ApplyFillRotation(b)  -- derived: rotate stretch styles only
             end
         end
+        if healPredBar then AnchorHealPred(backfillBar) end
+        if backfillBar._hot then AnchorHotBar(backfillBar) end
 
         if isVert then
             curClip:ClearAllPoints()
@@ -358,11 +424,6 @@ local function CreateAbsorbBar(button, healthBar)
             else
                 forwardBar:SetPoint("BOTTOMLEFT", fill, hpA, 0, 0)
                 forwardBar:SetPoint("BOTTOMRIGHT", fill, hpB, 0, 0)
-            end
-            if healPredBar then
-                healPredBar:ClearAllPoints()
-                healPredBar:SetPoint("BOTTOMLEFT", fill, hpA, 0, 0)
-                healPredBar:SetPoint("BOTTOMRIGHT", fill, hpB, 0, 0)
             end
             -- Edge modes keep their key names: "right" = the far edge of the fill axis (top when vertical), "left" = the near one (bottom).
             local vAbsorbMode = db.profile.absorbEdgeMode or "overlay"
@@ -448,11 +509,6 @@ local function CreateAbsorbBar(button, healthBar)
         else
             forwardBar:SetPoint("TOPLEFT", fill, hpA, 0, 0)
             forwardBar:SetPoint("BOTTOMLEFT", fill, hpB, 0, 0)
-        end
-        if healPredBar then
-            healPredBar:ClearAllPoints()
-            healPredBar:SetPoint("TOPLEFT", fill, hpA, 0, 0)
-            healPredBar:SetPoint("BOTTOMLEFT", fill, hpB, 0, 0)
         end
         -- Shield absorb placement (independent of heal absorb): overlay = backfill into filled
         -- health from the HP edge (default); right/left = full bar filling from that frame edge.
@@ -638,6 +694,8 @@ local function CreateAbsorbBar(button, healthBar)
     backfillBar._absorbMask   = absorbMask
 
     d.absorbBar = backfillBar
+    -- HoT Forecast on: built with the button (the styling pass rounds it after).
+    if ns._hfOn then BuildHotBar(backfillBar) end
     -- First pass here, after every bar it anchors exists: a button built mid-session
     -- (Extra Frames) may get no restyle pass, and its heal bars would keep their
     -- creation anchors (horizontal, not inverted).
@@ -1197,6 +1255,29 @@ local function UpdateAbsorb(button, unit, now)
             PushRange(hpd, maxHealth, maxPlain)
             hpd:SetValue(incomingHeals)
             RFShow(hpd)
+        end
+    end
+
+    -- HoT Forecast bar (painted by EUI_RaidFrames_HotForecast.lua on its ticks):
+    -- it rides the prediction's fill, so it re-anchors after the value above;
+    -- size, range and death follow the frame here, between its ticks. Its
+    -- range is the plain max health its paint uses (the calculator's may be
+    -- secret, which would re-push it on every paint).
+    local hot = ab._hot
+    if hot and hot._vis then
+        local dead = UnitIsDeadOrGhost(unit)
+        if not issecretvalue(dead) and dead then
+            RFHide(hot)
+            ns.HF_UnitDied(unit)
+        else
+            if hot._szW ~= hpW or hot._szH ~= hpH then
+                hot._szW = hpW; hot._szH = hpH
+                hot:SetWidth(hpW); hot:SetHeight(hpH)
+            end
+            local hotMax = UnitHealthMax(unit)
+            local hotPlain = not issecretvalue(hotMax)
+            if not (hotPlain and hot._rMax == hotMax) then PushRange(hot, hotMax, hotPlain) end
+            AnchorHotBar(ab)
         end
     end
 

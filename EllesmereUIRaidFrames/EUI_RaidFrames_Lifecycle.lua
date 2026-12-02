@@ -160,6 +160,8 @@ function ERF:OnEnable()
     if ns.FB_Apply then ns.FB_Apply() end
     -- Extra Frames: initial activation (raid-only member duplicates)
     if ns.XF_Apply then ns.XF_Apply() end
+    -- WoW Forever HoT Forecast
+    if ns.HF_Apply then ns.HF_Apply() end
     -- Pet frames: built and styled here, once (in the login window, so a combat /reload has them);
     -- the deferred reloads below find their style unchanged.
     ns.PF_Apply(true)
@@ -288,6 +290,7 @@ function ERF:OnEnable()
         -- the tails of the raid and party reloads above).
         if ns.FB_Apply then ns.FB_Apply() end
         if ns.XF_Apply then ns.XF_Apply() end
+        if ns.HF_Apply then ns.HF_Apply() end
         -- Real-preview effective overlay: RunRefreshers reaches here synchronously from
         -- every view/spec/conditional transition, so the preview's value source is
         -- corrected in the SAME frame -- the shared tickers never render a stale

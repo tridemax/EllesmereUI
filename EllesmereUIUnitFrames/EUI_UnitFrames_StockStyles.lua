@@ -910,8 +910,9 @@ function ns.UF_ApplyBlizzBarArt(frame)
             if hp then hp._blizzMaskOn = nil end
             ns.UF_BlizzBarShadow(health, nil, HB.h)
         end
-        -- Heal prediction segments take the shape too (Overheal 0 only).
-        if hp and hp._predMy then ns.UF_HealPredMasks(hp) end
+        -- Heal prediction segments and the HoT Forecast bar take the shape
+        -- too (Overheal 0 only).
+        if hp and (hp._predMy or hp._hot) then ns.UF_HealPredMasks(hp) end
     end
     local power = frame.Power
     if power then

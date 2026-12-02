@@ -1966,6 +1966,8 @@ initFrame:SetScript("OnEvent", function(self)
         healPredOpacity      = { player=true, target=true, focus=true },
         healPredOverheal     = { player=true, target=true, focus=true },
         healPredTexture      = { player=true, target=true, focus=true },
+        hotForecast          = { player=true, target=true },
+        hotForecastColor     = { player=true, target=true },
         absorbBarPosition     = { player=true, target=true, focus=true },
         absorbBarHeight       = { player=true, target=true, focus=true },
         absorbBarColor        = { player=true, target=true, focus=true },

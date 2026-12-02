@@ -1243,10 +1243,13 @@ local function StyleButton(button)
             if d.kitPortrait or d.pt then ns.RF_PtPaint(d, u, "UnitChanged") end
             if ns._RefreshAssignedButton then ns._RefreshAssignedButton(self, u) end
             if ns._UpdateButtonRange then ns._UpdateButtonRange(u, self) end
+            -- WoW Forever HoT Forecast: the new occupant's stripes.
+            if ns._hfOn then ns.HF_PaintButton(self, u) end
         else
             -- Cleared (button hidden by the header) or not yet resolvable: forget the
             -- painted occupant so the next assignment always takes the full path.
             GetFFD(self)._lastGuid = nil
+            if ns._hfOn then ns.HF_PaintButton(self, nil) end
         end
     end)
 

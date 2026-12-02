@@ -521,6 +521,8 @@ ns._BumpAbsorbGen = function()
     -- Heal-prediction toggles ride this same funnel: re-sync the conditional
     -- UNIT_HEAL_PREDICTION registrations (idempotent, 45 trackers).
     if ns._RFSyncPredRegistration then ns._RFSyncPredRegistration() end
+    -- WoW Forever HoT Forecast: its toggle and color.
+    if ns.HF_Apply then ns.HF_Apply() end
 end
 
 -- Compute the party indicator/aura scale (mirrors the raid auto-resize in

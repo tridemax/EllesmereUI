@@ -575,6 +575,35 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
         })
     end
 
+    -- HoT Forecast (WoW Forever druids and priests on English clients), the
+    -- section's last row, with its stripe color inline. One setting for raid
+    -- and party frames (not in the party Health Bar section).
+    if EllesmereUI.HotForecast and EllesmereUI.HotForecast.Supported() then
+        local hotRow
+        hotRow, h = W:DualRow(parent, y,
+            { type="toggle", text="HoT Forecast",
+              tooltip="Stripes the healing your own heal-over-time spells have yet to do, after incoming heals. It follows your casts, so a HoT dispelled or removed early still shows until it would have ended. Shared by raid and party frames.",
+              getValue=function() return SVal("hotForecast", false) end,
+              setValue=function(v) SSet("hotForecast", v); EllesmereUI:RefreshPage() end },
+            EllesmereUI.BlankRowCfg());  y = y - h
+        if not EllesmereUI._prebuilding then
+            local rgn = hotRow._leftRegion
+            local swatch = EllesmereUI.BuildColorSwatch(
+                rgn, hotRow:GetFrameLevel() + 3,
+                function() return ns.HF_Color() end,
+                function(r, g, b, a)
+                    SWrite("hotForecastColor", { r=r, g=g, b=b, a=a })
+                end, true, 20)
+            swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
+            rgn._lastInline = swatch
+            local function UpdateHotSwatchVis()
+                swatch:SetAlpha(SVal("hotForecast", false) and 1 or 0.3)
+            end
+            EllesmereUI.RegisterWidgetRefresh(UpdateHotSwatchVis)
+            UpdateHotSwatchVis()
+        end
+    end
+
     -------------------------------------------------------------------
     --  ABSORBS
     --  Own party-sync section ("absorbs"); pre-split profiles inherit the

@@ -31,6 +31,7 @@ EUI_RaidFrames_PartyTargets.lua
 EUI_RaidFrames_PartyLayout.lua
 EUI_RaidFrames_Extras.lua
 EUI_RaidFrames_Lifecycle.lua
+EUI_RaidFrames_HotForecast.lua
 
 # Options preview (fake raid/party members while the options panel is open)
 EUI_RaidFrames_Preview.lua

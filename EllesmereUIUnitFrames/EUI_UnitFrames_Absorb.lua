@@ -344,10 +344,8 @@ local function UpdateAbsorbBarReverseFill(frame, isReversed, settingsOverride)
                 ha:SetPoint("TOPRIGHT", hpTex, "TOPRIGHT", 0, 0)
             end
         end
-        if ab._predOn then
-            ns.UF_AnchorHealPred(ab)
-            ns.UF_HealPredLayout(ab)
-        end
+        if ab._predOn or ab._hot then ns.UF_AnchorHealPred(ab) end
+        if ab._predOn then ns.UF_HealPredLayout(ab) end
         return
     end
 
@@ -476,10 +474,8 @@ local function UpdateAbsorbBarReverseFill(frame, isReversed, settingsOverride)
             end
         end
     end
-    if ab._predOn then
-        ns.UF_AnchorHealPred(ab)
-        ns.UF_HealPredLayout(ab)
-    end
+    if ab._predOn or ab._hot then ns.UF_AnchorHealPred(ab) end
+    if ab._predOn then ns.UF_HealPredLayout(ab) end
 end
 
 -------------------------------------------------------------------------------
@@ -507,32 +503,59 @@ ns.UF_HEAL_PRED_MY    = { r = 102/255, g = 243/255, b = 102/255 }
 ns.UF_HEAL_PRED_OTHER = { r = 40/255,  g = 170/255, b = 40/255 }
 ns.UF_HEAL_PRED_UNITS = { player = true, target = true, focus = true }
 
+-- A segment's start corners (a1, a2) and the corners of the fill it starts
+-- from (b1, b2), along the health fill's axis and direction.
+function ns.UF_PredCorners(ab)
+    if ab._isVert then
+        if ab._isReversed then return "TOPLEFT", "BOTTOMLEFT", "TOPRIGHT", "BOTTOMRIGHT" end
+        return "BOTTOMLEFT", "TOPLEFT", "BOTTOMRIGHT", "TOPRIGHT"
+    end
+    if ab._isReversed then return "TOPRIGHT", "TOPLEFT", "BOTTOMRIGHT", "BOTTOMLEFT" end
+    return "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT"
+end
+
+-- The WoW Forever HoT Forecast bar (EUI_UnitFrames_HotForecast.lua): past the
+-- others' segment while heal prediction runs, else from the health edge.
+-- While it shows, re-run after each prediction value (AGENTS.md: frames
+-- positioned by a StatusBar fill).
+function ns.UF_AnchorHotBar(ab)
+    local hot, other = ab._hot, ab._predOther
+    local base = (ab._predOn and other) and other:GetStatusBarTexture()
+        or (ab._hpBar and ab._hpBar:GetStatusBarTexture())
+    if not (hot and base) then return end
+    local a1, b1, a2, b2 = ns.UF_PredCorners(ab)
+    hot:ClearAllPoints()
+    hot:SetPoint(a1, base, b1, 0, 0)
+    hot:SetPoint(a2, base, b2, 0, 0)
+end
+
 -- Anchors both segments at the health fill's leading edge, in the fill
 -- direction (reverse and vertical fill included), the others' segment
--- starting where the player's ends.
+-- starting where the player's ends, and the HoT Forecast bar past them.
 function ns.UF_AnchorHealPred(ab)
-    local my, other = ab._predMy, ab._predOther
+    local my, other, hot = ab._predMy, ab._predOther, ab._hot
     local hpTex = ab._hpBar and ab._hpBar:GetStatusBarTexture()
-    if not (my and hpTex) then return end
-    local myTex = my:GetStatusBarTexture()
+    if not ((my or hot) and hpTex) then return end
     local isVert, isRev = ab._isVert and true or false, ab._isReversed and true or false
-    for i = 1, 2 do
-        local bar = (i == 1) and my or other
-        bar:SetOrientation(isVert and "VERTICAL" or "HORIZONTAL")
-        ns.ApplyFillRotation(bar)
-        bar:SetReverseFill(isRev)
-        bar:ClearAllPoints()
+    for i = 1, 3 do
+        local bar
+        if i == 1 then bar = my elseif i == 2 then bar = other else bar = hot end
+        if bar then
+            bar:SetOrientation(isVert and "VERTICAL" or "HORIZONTAL")
+            ns.ApplyFillRotation(bar)
+            bar:SetReverseFill(isRev)
+            bar:ClearAllPoints()
+        end
     end
-    local a1, b1, a2, b2
-    if isVert then
-        if isRev then a1, b1, a2, b2 = "TOPLEFT", "BOTTOMLEFT", "TOPRIGHT", "BOTTOMRIGHT"
-        else a1, b1, a2, b2 = "BOTTOMLEFT", "TOPLEFT", "BOTTOMRIGHT", "TOPRIGHT" end
-    elseif isRev then a1, b1, a2, b2 = "TOPRIGHT", "TOPLEFT", "BOTTOMRIGHT", "BOTTOMLEFT"
-    else a1, b1, a2, b2 = "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT" end
-    my:SetPoint(a1, hpTex, b1, 0, 0)
-    my:SetPoint(a2, hpTex, b2, 0, 0)
-    other:SetPoint(a1, myTex, b1, 0, 0)
-    other:SetPoint(a2, myTex, b2, 0, 0)
+    if my then
+        local a1, b1, a2, b2 = ns.UF_PredCorners(ab)
+        local myTex = my:GetStatusBarTexture()
+        my:SetPoint(a1, hpTex, b1, 0, 0)
+        my:SetPoint(a2, hpTex, b2, 0, 0)
+        other:SetPoint(a1, myTex, b1, 0, 0)
+        other:SetPoint(a2, myTex, b2, 0, 0)
+    end
+    if hot then ns.UF_AnchorHotBar(ab) end
 end
 
 function ns.UF_NewHealPredBar(ab)
@@ -556,9 +579,10 @@ function ns.UF_HealPredMasks(ab)
     local inside = (ab._predOver or 0) == 0
     local edge = ab._absorbMask
     local shape = ab._hpBar._blizzMask
-    for i = 1, 2 do
-        local bar = (i == 1) and ab._predMy or ab._predOther
-        local fill = bar:GetStatusBarTexture()
+    for i = 1, 3 do
+        local bar
+        if i == 1 then bar = ab._predMy elseif i == 2 then bar = ab._predOther else bar = ab._hot end
+        local fill = bar and bar:GetStatusBarTexture()
         if fill then
             if edge then
                 pcall(fill.RemoveMaskTexture, fill, edge)
@@ -570,6 +594,17 @@ function ns.UF_HealPredMasks(ab)
             end
         end
     end
+end
+
+-- The WoW Forever HoT Forecast bar shares the segments' parent (the Overheal
+-- holder while heal prediction runs past the bar's end) and their masks, one
+-- level above the absorb bars.
+function ns.UF_SeatHotBar(ab)
+    local hot = ab._hot
+    if not hot then return end
+    hot:SetParent(((ab._predOver or 0) > 0 and ab._predHolder) or ab._missClip)
+    hot:SetFrameLevel(ab._hpBar:GetFrameLevel() + 2)
+    ns.UF_HealPredMasks(ab)
 end
 
 -- Size and the Overheal holder: both follow the health bar's size and fill
@@ -611,6 +646,9 @@ function ns.UF_PaintHealPred(frame, unit)
     other:SetMinMaxValues(0, maxHealth)
     my:SetValue(mine)
     other:SetValue(others)
+    -- The HoT Forecast stripes ride the others' fill.
+    local hot = ab._hot
+    if hot and hot._vis then ns.UF_AnchorHotBar(ab) end
 end
 ns.Engine.SetPainter("healpred", ns.UF_PaintHealPred)
 
@@ -629,6 +667,13 @@ function ns.UF_HealPredApply(frame, unitKey, s)
             ab._predMy:Hide()
             ab._predOther:Hide()
             ns.Engine.SetChannelOn(frame, "healpred", false)
+            -- The HoT Forecast bar leaves the Overheal holder with them; the
+            -- next turn-on re-parents the segments.
+            if ab._hot then
+                ab._predOver = nil
+                ns.UF_SeatHotBar(ab)
+                ns.UF_AnchorHotBar(ab)  -- back on the health edge
+            end
         end
         return
     end
@@ -710,7 +755,7 @@ function ns.UF_HealPredApply(frame, unitKey, s)
             bar:SetParent(parent)
             bar:SetFrameLevel(hp:GetFrameLevel() + i)
         end
-        ns.UF_HealPredMasks(ab)
+        if ab._hot then ns.UF_SeatHotBar(ab) else ns.UF_HealPredMasks(ab) end
     end
     local alpha = (s.healPredOpacity or 60) / 100
     local mc = s.healPredColor or ns.UF_HEAL_PRED_MY
@@ -722,6 +767,8 @@ function ns.UF_HealPredApply(frame, unitKey, s)
     my:Show()
     other:Show()
     ab._predOn = true
+    -- The HoT Forecast stripes move past the segments now they run.
+    if ab._hot then ns.UF_AnchorHotBar(ab) end
     ns.Engine.SetChannelOn(frame, "healpred", true)
     if frame:IsShown() then ns.UF_PaintHealPred(frame, frame._euiUnit) end
 end
