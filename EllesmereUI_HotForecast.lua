@@ -39,15 +39,14 @@ HF.STRIPE_TEX = "Interface\\AddOns\\EllesmereUI\\media\\textures\\shields\\strip
 
 -- By English spell name (descriptions are read in English only). period:
 -- seconds per tick; party: heals the target's party; decay: the step between
--- ticks of a front-loaded HoT, as a share of its mean tick; consumes: ends the
--- player's HoT nearest its end among these on the target.
+-- ticks of a front-loaded HoT, as a share of its mean tick. Swiftmend is
+-- absent: it heals without consuming the HoT.
 local HOTS = {
     DRUID = {
         ["Rejuvenation"] = { period = 3 },
         ["Regrowth"]     = { period = 3 },
         -- "applied quickly at first, and slows down"; the step is an estimate.
         ["Wild Growth"]  = { period = 1, party = true, decay = 0.05 },
-        ["Swiftmend"]    = { consumes = { "Rejuvenation", "Regrowth" } },
     },
     PRIEST = {
         ["Renew"] = { period = 3 },
@@ -182,25 +181,6 @@ local function Commit(guids, def, rec)
         hots[def] = rec
     end
     Run(def, rec)
-end
-
--- Ends the player's HoT nearest its end among names on guid.
-local function Consume(guid, names)
-    local hots = records[guid]
-    if not hots then return end
-    local pick, pickEnd
-    for _, name in ipairs(names) do
-        local def = defs[name]
-        local rec = def and hots[def]
-        if rec then
-            local ends = rec.t0 + rec.ticks * rec.period
-            if not pickEnd or ends < pickEnd then pick, pickEnd = def, ends end
-        end
-    end
-    if not pick then return end
-    hots[pick] = nil
-    if next(hots) == nil then records[guid] = nil end
-    RepaintOne(guid)
 end
 
 --- Forgets the player's HoTs on guid (a consumer saw the unit die).
@@ -397,24 +377,20 @@ local function OnSent(sentName, castGUID, spellID)
         cast.guid = PlainGUID(unit)
         if not cast.guid then return end
     end
-    if def.consumes then
-        if not cast.guid then return end
+    cast.rec = Parse(def, spellID)
+    if not cast.rec then return end
+    if def.party then
+        cast.party = PartyOf(unit)
+        if not cast.party then return end
+        cast.land = true
     else
-        cast.rec = Parse(def, spellID)
-        if not cast.rec then return end
-        if def.party then
-            cast.party = PartyOf(unit)
-            if not cast.party then return end
-            cast.land = true
-        else
-            cast.land = cast.guid == nil
-        end
+        cast.land = cast.guid == nil
     end
     if cast.land then StartWatching() end
     pending[castGUID] = cast
     C_Timer.After(PENDING_TIMEOUT, function() Release(castGUID, cast) end)
     -- Shown while it casts, beside the heal prediction of its direct heal.
-    if cast.rec and cast.guid and not cast.party then
+    if cast.guid and not cast.party then
         previews[cast.guid] = cast
         RepaintOne(cast.guid)
     end
@@ -426,10 +402,6 @@ local function OnSucceeded(castGUID)
     if not cast then return end
     pending[castGUID] = nil
     EndPreview(cast)  -- the commit below repaints
-    if cast.def.consumes then
-        Consume(cast.guid, cast.def.consumes)
-        return
-    end
     cast.rec.t0 = GetTime()
     if not cast.land then
         Commit({ [cast.guid] = true }, cast.def, cast.rec)
