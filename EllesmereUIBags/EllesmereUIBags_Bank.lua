@@ -120,8 +120,9 @@ if Enum and Enum.BagIndex then
             CHARACTER_BANK_BAGS[#CHARACTER_BANK_BAGS + 1] = Enum.BagIndex[key]
         end
     end
-    -- Warband bank: AccountBankTab_1 through AccountBankTab_5
-    for i = 1, 5 do
+    -- Warband bank: AccountBankTab_1 through _9 (Blizzard's own bank range);
+    -- only the tabs C_Bank reports as bought, with slots, are shown.
+    for i = 1, 9 do
         local key = "AccountBankTab_" .. i
         if Enum.BagIndex[key] then
             WARBAND_BANK_BAGS[#WARBAND_BANK_BAGS + 1] = Enum.BagIndex[key]
@@ -467,10 +468,57 @@ if EUI.IS_FOREVER then
         return btn
     end
 
+    -- Buying a bag slot buys the next character tab, and PurchaseBankTab is
+    -- protected: Blizzard's own purchase button, laid over the next slot, takes
+    -- the click and its confirmation does the buying.
+    local buyBtn
+    -- The next slot's price, and whether the player can pay it.
+    local function NextSlotCost()
+        local data = C_Bank.CanPurchaseBankTab(Enum.BankType.Character)
+            and C_Bank.FetchNextPurchasableBankTabData(Enum.BankType.Character)
+        if not data then return nil end
+        return data.tabCost, data.canAfford
+    end
+    local function PlaceBuyButton(slot)
+        if not slot or not NextSlotCost() then
+            if buyBtn then buyBtn:Hide() end
+            return
+        end
+        if not buyBtn then
+            buyBtn = CreateFrame("Button", nil, bagsWin, "BankPanelPurchaseButtonScriptTemplate")
+            buyBtn:SetAttribute("overrideBankType", Enum.BankType.Character)
+            buyBtn:SetScript("OnEnter", function(self)
+                local s = self._slot
+                if not s then return end
+                SetInsetBorderColor(s, 1, 1, 1, 1)
+                local cost, canAfford = NextSlotCost()
+                local text = BANK_BAG_PURCHASE
+                if cost then
+                    -- Red when the player cannot pay it, as Blizzard's bank shows its cost.
+                    local money = GetMoneyString(cost, true)
+                    if canAfford == false then money = EUI.COLOR_CODES.BAD .. money .. "|r" end
+                    text = text .. "\n" .. money
+                end
+                EUI.ShowWidgetTooltip(self, text)
+            end)
+            buyBtn:SetScript("OnLeave", function(self)
+                local s = self._slot
+                if s then SetInsetBorderColor(s, s._bdrR, s._bdrG, s._bdrB, 1) end
+                EUI.HideWidgetTooltip()
+            end)
+        end
+        buyBtn._slot = slot
+        buyBtn:ClearAllPoints()
+        buyBtn:SetAllPoints(slot)
+        buyBtn:SetFrameLevel(slot:GetFrameLevel() + 5)
+        buyBtn:Show()
+    end
+
     RefreshBankBags = function()
         if not bagsWin:IsShown() then return end
         local maxBags = C_Bank.FetchMaxNumBankTabs(Enum.BankType.Character)
         local bought = C_Bank.FetchPurchasedBankTabData(Enum.BankType.Character)
+        local nextSlot
         local z = BP().bagItemIconZoom or 0.08
         local n = 0
         -- Slot 1 is the bank itself; bag slots start at 2.
@@ -479,6 +527,8 @@ if EUI.IS_FOREVER then
             local btn = GetOrCreateBagSlot(n)
             btn.bagSlot = bagSlot
             btn.bought = bought[bagSlot] ~= nil
+            -- Tabs are bought in order: the first slot not bought is the next one.
+            if not btn.bought and not nextSlot then nextSlot = btn end
             local info = btn.bought and C_Container.GetContainerItemInfo(BANK_BAG_SLOTS, bagSlot)
             btn.hasBag = info and true or false
             btn.icon:SetTexCoord(z, 1 - z, z, 1 - z)
@@ -504,6 +554,8 @@ if EUI.IS_FOREVER then
             btn:Show()
         end
         for i = n + 1, #slots do slots[i]:Hide() end
+        -- Until the free base tab is opened, the next tab bought is that one.
+        PlaceBuyButton(nextSlot and nextSlot.bagSlot == #bought + 1 and nextSlot or nil)
         bagsWin:SetSize(math.max(n, 1) * (SLOT_SIZE + SPACING) + 16, SLOT_SIZE + 20)
     end
     bagsWin:SetScript("OnShow", function(self)
@@ -1838,8 +1890,8 @@ local ARMORY_SLOT_KEYS = {
     INVTYPE_TRINKET  = { 150, "INVTYPE_TRINKET" },
 }
 local ARM_WAND     = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Wand) or 19
-local ARM_BOW      = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Bow) or 2
-local ARM_GUN      = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Gun) or 3
+local ARM_BOW      = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Bows) or 2
+local ARM_GUN      = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Guns) or 3
 local ARM_CROSSBOW = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Crossbow) or 18
 local ARM_COSMETIC = Enum.ItemArmorSubclass and Enum.ItemArmorSubclass.Cosmetic
 
@@ -2131,6 +2183,7 @@ local function RefreshBankTextSizes()
         if btn.Count then EllesmereUI.ApplyIconTextFont(btn.Count, GetFont(), countSize, "bags") end
         if btn.ItemLevelText then btn.ItemLevelText:SetFont(GetFont(), ilvlSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
         if btn.BindTypeText then btn.BindTypeText:SetFont(GetFont(), bindTypeSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
+        if btn.SetNameText then btn.SetNameText:SetFont(GetFont(), BP().bagSetNameFontSize or 9, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
     end
 end
 EUI_Bank.RefreshTextSizes = RefreshBankTextSizes
@@ -2807,6 +2860,10 @@ function EUI_Bank:RefreshBank()
     -- as on the bank's list rows (read once per refresh)
     local junkOn = _G.EUI_CategoryManager:IsJunkMarkerEnabled()
     local desatJunk = BP().bagDesaturateJunkItems == true
+    -- Show Set Name on Gear, as on the bag buttons (the slot buttons only:
+    -- List rows show none, so List builds no lookup for it)
+    local setNames = not EUI_Bank.IsListMode() and _G.EUI_CategoryManager:PrepareSetNames()
+    local PaintSetName = ns.PaintSetName
     local function RenderSlotContent(btn, bagID, slot, cachedInfo)
         if btn.ProfessionQualityOverlay then btn.ProfessionQualityOverlay:SetAlpha(0) end
         if btn.IconOverlay then btn.IconOverlay:SetAlpha(0); btn.IconOverlay:Hide() end
@@ -2826,6 +2883,7 @@ function EUI_Bank:RefreshBank()
             if btn.Cooldown then btn.Cooldown:Clear() end
             if btn.ItemLevelText then btn.ItemLevelText:SetText("") end
             if btn.BindTypeText then btn.BindTypeText:SetText("") end
+            if btn.SetNameText then btn.SetNameText:SetText("") end
             if btn.IconBorder then btn.IconBorder:Hide() end
             if btn.NormalTexture then btn.NormalTexture:SetAlpha(0) end
         else
@@ -2931,6 +2989,9 @@ function EUI_Bank:RefreshBank()
                 else
                     btn.ItemLevelText:SetText("")
                 end
+            end
+            if setNames or btn.SetNameText then
+                PaintSetName(btn, setNames and _G.EUI_CategoryManager:GetSetNameAt(bagID, slot) or nil)
             end
             if btn.Cooldown then
                 local cdS, cdD, cdE = C_Container.GetContainerItemCooldown(bagID, slot)
@@ -3333,7 +3394,7 @@ function BuildBankSidebar()
                 local tabData = _allTabs[self._viewIdx]
                 if tabData then
                     -- The bagID is the tab ID UpdateBankTabSettings expects:
-                    -- Enum.BagIndex.CharacterBankTab_1..6 / AccountBankTab_1..5
+                    -- Enum.BagIndex.CharacterBankTab_* / AccountBankTab_*
                     EnsureBankTabConfigFrame()
                     if EUI_BankTabConfigFrame.OpenBankTabSettings then
                         EUI_BankTabConfigFrame:OpenBankTabSettings(tabData, tabData.bagID)
@@ -3749,6 +3810,10 @@ local function ScheduleBankRefresh()
         end
     end)
 end
+-- The debounced refresh for other files (the bags' EQUIPMENT_SETS_CHANGED), shown only.
+EUI_Bank.ScheduleRefresh = function()
+    if EUI_Bank:IsVisible() then ScheduleBankRefresh() end
+end
 -- A watched tooltip finished loading and changed an item's red tint: repaint.
 EUI_Bank._tintRetry = function()
     if EUI_Bank:IsVisible() then ScheduleBankRefresh() end
@@ -4006,9 +4071,11 @@ loader:SetScript("OnEvent", function(self)
     if BankDefaultsToOne() then
         _selectedView = -1
     end
-    -- Register for Escape close
+    -- Register for Escape close (arrive: Relaxed Animations fades the bank in
+    -- as it opens, no code writes its alpha; closeAtOnce: every close hides
+    -- it at once, Escape too)
     if EUI and EUI.RegisterEscapeClose then
-        EUI.RegisterEscapeClose(EUI_Bank)
+        EUI.RegisterEscapeClose(EUI_Bank, { arrive = true, closeAtOnce = true })
     end
     -- Controller cursor: Cancel finds the bank's close button.
     if EUI.PadCP() then EUI_Bank.CloseButton = close end

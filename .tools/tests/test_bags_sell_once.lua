@@ -21,6 +21,7 @@ function InCombatLockdown() return combat end
 function CursorHasItem() return held end
 function issecretvalue() return secret end
 function BP() return profile end
+function GetTime() return 0 end
 local function Slot(bag, slot) return inventory[bag * 1000 + slot] end
 local function Put(bag, slot, id, guid, quality, count)
     local info = {itemID = id, guid = guid, quality = quality or 2, stackCount = count or 1, hyperlink = 'item:' .. id}
@@ -426,6 +427,7 @@ local showEnd = assert(startSource:find('        -- Controller cursor: scroll ai
 EUI_Bags.HookScript = function(self, _, fn) self.onShow = fn end
 EUI_Bags.Raise = function() end
 EUI_Bags.RepinIconLevels = function() end
+ns.SettleWindowPos = function() end
 PlaySound = function() end
 SOUNDKIT = {IG_BACKPACK_OPEN = 1}
 assert(loadstring(startSource:sub(showStart, showEnd - 1) .. '\nend)'))()

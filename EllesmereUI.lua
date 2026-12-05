@@ -835,7 +835,6 @@ end
 -- than sit in them disabled. Extend the set whenever a TOC gets that line.
 EllesmereUI.FOREVER_HIDDEN_ADDONS = {
     EllesmereUIMythicTimer = true, EllesmereUIFriends = true,
-    EllesmereUIGroupFinder = true,
     -- Not an addon: the Dragon Riding profile pseudo-folder (its file returns at
     -- load on Forever), listed so the profile import/export checklists drop it.
     EllesmereUIDragonRiding = true,
@@ -860,7 +859,7 @@ EllesmereUI.FOREVER_ONLY_ADDONS = {
 -- folder by a tester build stays inert (its runtime returns on this list).
 EllesmereUI.HELD_BACK_ADDONS = {
     EllesmereUISimpleLootCouncil = true,
-    EllesmereUILoadoutManager = true,
+    EllesmereUILoadoutManager = true, -- NOT a module (an AuraBuff Reminders tab): keeps an old tester folder inert
 }
 -- The set the running client leaves out.
 do
@@ -1043,6 +1042,8 @@ local IsAddonLoaded = C_AddOns.IsAddOnLoaded
 local EllesmereUI = _G.EllesmereUI or {}
 _G.EllesmereUI = EllesmereUI
 EllesmereUI.GLOBAL_KEY = "_EUIGlobal"
+-- The Appearance section's module key (Style, Motion, Glows, Text, Colors).
+EllesmereUI.APPEARANCE_KEY = "_EUIAppearance"
 EllesmereUI.ADDON_ROSTER = ADDON_ROSTER
 EllesmereUI.LOCALE_FONT_FALLBACK = LOCALE_FONT_FALLBACK
 -- Script the fallback stands in for: "cyrillic" | "cjk" | nil. Table field, not a
@@ -2782,7 +2783,8 @@ end
 -- trackParent (sf), level (2, above trackParent), trackAlpha (0.02), thumbAlpha (0.27),
 -- child (range = child height - sf height, else SafeScrollRange), onScroll(v), thumb (false = wheel only),
 -- panelWheel (true: a surface inside the options panel, where Shift + wheel scales the panel instead),
--- passWheel (true: while there is nothing to scroll, the wheel goes on to the options page; a surface inside a page).
+-- passWheel (true: while there is nothing to scroll, the wheel goes on to the options page; a surface inside a page),
+-- smooth (false: the wheel and the controller steps move at once, no glide).
 -- Returns UpdateThumb, ScrollTo(v) (immediate: stops the lerp, clamps, syncs the thumb).
 -- While a controller is in use the bar also carries step arrows and a page strip.
 -- On a page-pool host (EllesmereUI_FramePool.lua) its parts are pooled with the
@@ -2866,6 +2868,7 @@ function EllesmereUI.AttachSmoothScrollbar(sf, opts)
     end)
     sf:EnableMouseWheel(true)
     local panelWheel, passWheel = opts.panelWheel, opts.passWheel
+    local instant = opts.smooth == false
     sf:SetScript("OnMouseWheel", function(self, delta)
         if panelWheel and EllesmereUI._ShiftWheelScale(delta) then return end
         local maxScroll = MaxScroll()
@@ -2877,6 +2880,7 @@ function EllesmereUI.AttachSmoothScrollbar(sf, opts)
         end
         local base = smoothing and target or self:GetVerticalScroll()
         target = math.max(0, math.min(maxScroll, base - delta * step))
+        if instant then Set(target) return end
         if not smoothing then smoothing = true; smoothFrame:Show() end
     end)
 
@@ -2904,6 +2908,7 @@ function EllesmereUI.AttachSmoothScrollbar(sf, opts)
         if maxScroll <= 0 then return end
         local base = smoothing and target or sf:GetVerticalScroll()
         target = math.max(0, math.min(maxScroll, base + delta))
+        if instant then Set(target) return end
         if not smoothing then smoothing = true; smoothFrame:Show() end
     end
     local function PadArrow(point, icon, delta)
@@ -3044,7 +3049,14 @@ EllesmereUI._IS_STANDALONE  = IS_STANDALONE
 --               tracker, whose spot lives in the shared Edit Mode layout and
 --               takes a reload to change)
 --    linkedKeys (table)  list of element keys that move with this one
+--    elementOptions (table) where the cog menu's Element Options goes, in the
+--               shape of an _ELEMENT_SETTINGS_MAP entry: { module, page,
+--               sectionName, preSelectFn, highlightText }. module may be a
+--               plugin's (EllesmereUI.GetPluginModuleKey)
 --    noResize   (boolean) true for Blizzard elements that cannot be resized
+--    sizeNote   (string) the cog's Width / Height boxes show the element's
+--               size (getSize) greyed, with this tooltip, and take no input
+--               (a size another tool owns, as Blizzard's Edit Mode)
 --    sizeFixedByLook (boolean) the current look fixes the element's size
 --               (Blizzard Style unit frames): getSize reports that look's size,
 --               not the element's own setting. Stored width/height matches to
@@ -3091,7 +3103,9 @@ function EllesmereUI.MakeUnlockElement(opts)
         isPositionHeld = opts.isPositionHeld,
         noSpecLayout  = opts.noSpecLayout,
         linkedKeys    = opts.linkedKeys,
+        elementOptions = opts.elementOptions,
         noResize          = opts.noResize,
+        sizeNote          = opts.sizeNote,
         linkedDimensions  = opts.linkedDimensions,
         -- noInitHook: self-positioning element; ApplySavedPositions /
         -- NotifyElementResized (EUI_UnlockMode) must not re-apply its stored position.
@@ -3572,7 +3586,7 @@ end
 -------------------------------------------------------------------------------
 --  Slash commands
 -------------------------------------------------------------------------------
-EllesmereUI.VERSION = "9.9.6"
+EllesmereUI.VERSION = "10.0.7"
 
 -- Register this addon's version into a shared global table (taint-free at load time)
 if not _G._EUI_AddonVersions then _G._EUI_AddonVersions = {} end
@@ -3863,10 +3877,10 @@ end
 C_Timer.After(2, function()
     if EllesmereUIDB and EllesmereUIDB.firstInstallPopupShown then
         -- Defer while any intro popup is still pending/open; each runs the conflict check itself
-        -- when dismissed (the Kick Tracker and style choice popup files, plus the 12.1 launch
-        -- video announcement in EllesmereUI_VideoGuides.lua).
+        -- when dismissed (the 10.0, Kick Tracker and style choice popup files, plus the 12.1
+        -- launch video announcement in EllesmereUI_VideoGuides.lua).
         if EllesmereUI._launchVideoIntroPending or EllesmereUI._kickTrackerIntroPending
-           or EllesmereUI._styleChoicePending then return end
+           or EllesmereUI._release10IntroPending or EllesmereUI._styleChoicePending then return end
         EllesmereUI._RunConflictCheck()
     end
 end)
@@ -3956,6 +3970,7 @@ SlashCmdList.EUIRESETHINT = function()
             EllesmereUIDB.bagCategoryTipSeen = nil
             EllesmereUIDB.inlineCogTipSeen = nil
             EllesmereUIDB.cogSeen = nil
+            EllesmereUIDB.appearanceNewSeen = nil
         end
         EllesmereUI.Print(EllesmereUI.L("|cff00ff00[EllesmereUI]|r All hints reset. /reload to see them again."))
     end)
@@ -4267,6 +4282,32 @@ function EllesmereUI.SpellIDOn()
     return db ~= nil and db.showSpellID ~= false
 end
 
+-- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off.
+-- Read by EllesmereUI.CloseWindow and the escape-close registry (PLAYER_LOGIN below).
+local M
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v) M = v end
+
+-- Set by the escape-close registry at PLAYER_LOGIN: escRefresh() re-reads
+-- which registered windows are open.
+local escRefresh
+local function HideWindow(f) f:Hide() end
+
+-- Closes a plain window of ours the player asked to close. While Relaxed
+-- Animations is on it fades out, then hide(frame) runs (default
+-- frame:Hide()); off, or when the departure is refused (blocked, a protected
+-- window in combat), hide runs now. keep: the edge a window that opened with
+-- M.Reveal keeps ("LEFT" / "RIGHT"); it closes back behind that edge
+-- (M.Conceal), the fade only when the conceal is refused. Programmatic and
+-- forced closes hide the window themselves.
+function EllesmereUI.CloseWindow(frame, hide, keep)
+    hide = hide or HideWindow
+    if M and ((keep and M.Conceal(frame, keep, hide)) or M.Depart(frame, "window", hide)) then
+        if escRefresh then escRefresh() end
+        return
+    end
+    hide(frame)
+end
+
 -------------------------------------------------------------------------------
 --  Init  +  Demo Modules  (temporary placeholder content)
 -------------------------------------------------------------------------------
@@ -4308,6 +4349,15 @@ initFrame:SetScript("OnEvent", function(self, event)
     --              one that must never be a controller-cursor root (Unlock Mode)
     --    padOnly   counts only when a controller was in use at its show (popups,
     --              dimmers, Unlock Mode); otherwise it never touches the proxy
+    --    arrive    fades in as it opens while Relaxed Animations is on (not with
+    --              padOnly): a plain window of ours that nothing else fades and
+    --              whose alpha no other code writes; a secure window never does.
+    --              Escape without onEscape closes it through EllesmereUI.CloseWindow,
+    --              a window fading out counts as closed, and a Show or
+    --              SetShown(true) while it fades out keeps it up. Hidden and
+    --              shown again in one frame, it never left the screen: no fade
+    --    closeAtOnce  with arrive: only the opening fades; Escape hides it at
+    --              once (the bag windows: their closes all hide at once)
     --  Controller Back while the gamepad pointer is in control closes every open
     --  window in one pass: Blizzard turns the pointer off after that press.
     ---------------------------------------------------------------------------
@@ -4331,10 +4381,11 @@ initFrame:SetScript("OnEvent", function(self, event)
             return m(f) and true or false
         end
 
+        -- A window fading out (EllesmereUI.CloseWindow) counts as closed.
         local function AnyOpen()
             for i = 1, #escFrames do
                 local f = escFrames[i]
-                if f:IsShown() and not IsModal(f) then return true end
+                if f:IsShown() and not IsModal(f) and not (M and M.Departing(f)) then return true end
             end
             for i = 1, #padOpen do
                 local f = padOpen[i]
@@ -4360,9 +4411,44 @@ initFrame:SetScript("OnEvent", function(self, event)
             if AnyOpen() then proxy:Show() else proxy:Hide() end
         end
 
+            escRefresh = RefreshProxy
+
+        -- The show handler of a window registered with arrive. A window that is
+        -- protected only through secure buttons it holds (the bags' item
+        -- buttons) still fades: only its alpha changes; a secure window never
+        -- does. A window hidden earlier in the same frame never left the
+        -- screen (the bags' close and reopen inside Blizzard's OpenAllBags at
+        -- a merchant), so it does not fade in again.
+        local hidAt = setmetatable({}, { __mode = "k" })
+        local function ArriveShown(f)
+            RefreshProxy()
+            if M and hidAt[f] ~= GetTime() then
+                local _, explicit = f:IsProtected()
+                if not explicit then M.Arrive(f, "window") end
+            end
+        end
+        local function ArriveHidden(f)
+            if M then hidAt[f] = GetTime() end
+            RefreshProxy()
+        end
+
+        -- Post-hook of an arrive window's Show and SetShown: shown again while
+        -- it fades out, it stays up (and counts as open again). While off one
+        -- call that returns at once.
+        local function StayShown(f)
+            if M and f:IsShown() and M.Stay(f) then RefreshProxy() end
+        end
+        local stayHooked = setmetatable({}, { __mode = "k" })
+
         local function CloseOne(f)
-            local onEscape = escOpts[f].onEscape
-            if onEscape then onEscape(f) else f:Hide() end
+            local opts = escOpts[f]
+            if opts.onEscape then
+                opts.onEscape(f)
+            elseif opts.arrive and not opts.closeAtOnce then
+                EllesmereUI.CloseWindow(f)
+            else
+                f:Hide()
+            end
         end
 
         -- Controller close-all pass over the snapshot in closeList.
@@ -4386,7 +4472,7 @@ initFrame:SetScript("OnEvent", function(self, event)
                 end
                 for i = #escFrames, 1, -1 do
                     local f = escFrames[i]
-                    if f:IsShown() and not IsModal(f) then n = n + 1; closeList[n] = f end
+                    if f:IsShown() and not IsModal(f) and not (M and M.Departing(f)) then n = n + 1; closeList[n] = f end
                 end
                 -- A failing onEscape must not leave the proxy stuck in `closing`.
                 closing = true
@@ -4409,7 +4495,7 @@ initFrame:SetScript("OnEvent", function(self, event)
             end
             for i = #escFrames, 1, -1 do
                 local f = escFrames[i]
-                if f:IsShown() and not IsModal(f) then
+                if f:IsShown() and not IsModal(f) and not (M and M.Departing(f)) then
                     CloseOne(f)
                     if AnyOpen() then self:Show() end
                     return
@@ -4451,8 +4537,14 @@ initFrame:SetScript("OnEvent", function(self, event)
             end
             if opts.modal then escModal[#escModal + 1] = frame end
             escFrames[#escFrames + 1] = frame
-            frame:HookScript("OnShow", RefreshProxy)
-            frame:HookScript("OnHide", RefreshProxy)
+            frame:HookScript("OnShow", opts.arrive and ArriveShown or RefreshProxy)
+            frame:HookScript("OnHide", opts.arrive and ArriveHidden or RefreshProxy)
+            -- A window that never fades out needs no keep-up hooks.
+            if opts.arrive and not opts.closeAtOnce and not stayHooked[frame] then
+                stayHooked[frame] = true
+                hooksecurefunc(frame, "Show", StayShown)
+                hooksecurefunc(frame, "SetShown", StayShown)
+            end
         end
 
         -- The options page pool (EllesmereUI_FramePool.lua) resets a frame it hands
@@ -4499,11 +4591,12 @@ initFrame:SetScript("OnEvent", function(self, event)
 
     -- Add EllesmereUI + Unlock Mode buttons to the Game Menu (pause menu); both share a single Layout hook to avoid double-push conflicts.
     if GameMenuFrame and not EllesmereUI._GetFFD(GameMenuFrame).euiBtn then
-        -- Game menu frame+button skinning lives in EllesmereUIBlizzardSkin (EUI_BlizzardSkin_Dialogs.lua) so it only
-        -- applies when that addon is enabled; detect whether the skin is active so EUI's own buttons match the skinned menu style.
-        local _blizzSkinLoaded = C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("EllesmereUIBlizzardSkin")
-        -- "Reskin Pause Menu" is an independent toggle (default on); the migration blizzskin_reskin_master_split_v1 seeds reskinGameMenu for existing users.
-        local _reskinMenu = _blizzSkinLoaded and (not EllesmereUIDB or EllesmereUIDB.reskinGameMenu ~= false)
+        -- The pause menu's skin lives in Blizzard Skins+ (its window packs, the
+        -- Pause Menu card), which also dresses these two buttons as window
+        -- buttons. While it skins the menu, their labels take the house font
+        -- here, as the menu's own buttons do. Defined only while Blizzard
+        -- Skins+ loads.
+        local _reskinMenu = EllesmereUI.GameMenuWindowStyle ~= nil and EllesmereUI.GameMenuWindowStyle() == "eui"
 
         local btn = CreateFrame("Button", "EllesmereUI_GameMenuButton", GameMenuFrame, "MainMenuFrameButtonTemplate")
         btn:SetSize(200, 35)
@@ -4540,78 +4633,12 @@ initFrame:SetScript("OnEvent", function(self, event)
         end)
         EllesmereUI._GetFFD(GameMenuFrame).unlockBtn = unlockBtn
 
-        -- Skin our custom buttons the same way as pooled Blizzard buttons
-        if _reskinMenu then
-            for _, customBtn in ipairs({ btn, unlockBtn }) do
-                local regions = { customBtn:GetRegions() }
-                for j = 1, #regions do
-                    local r = regions[j]
-                    if r and r:IsObjectType("Texture") and r ~= customBtn:GetFontString() then
-                        r:SetAlpha(0)
-                    end
-                end
-                if customBtn.Left then customBtn.Left:SetAlpha(0) end
-                if customBtn.Middle then customBtn.Middle:SetAlpha(0) end
-                if customBtn.Right then customBtn.Right:SetAlpha(0) end
-                for _, texKey in ipairs({ "Left", "Middle", "Right" }) do
-                    local tex = customBtn[texKey]
-                    if tex and tex.SetAlpha then
-                        hooksecurefunc(tex, "SetAlpha", function(self, a)
-                            if a > 0 then self:SetAlpha(0) end
-                        end)
-                    end
-                end
-                local inset = CreateFrame("Frame", nil, customBtn)
-                inset:SetPoint("TOPLEFT", 2, -2)
-                inset:SetPoint("BOTTOMRIGHT", -2, 2)
-                inset:SetFrameLevel(customBtn:GetFrameLevel())
-                local cBg = inset:CreateTexture(nil, "BACKGROUND", nil, -6)
-                cBg:SetAllPoints()
-                local c=EllesmereUIDB and EllesmereUIDB.popupMenuButtonBackgroundColor or {r=.1,g=.1,b=.1,a=.8}
-                cBg:SetColorTexture(c.r,c.g,c.b,c.a == nil and .8 or c.a)
-                EllesmereUI._GetFFD(customBtn).gameMenuInset=inset
-                EllesmereUI._GetFFD(customBtn).gameMenuButtonBg=cBg
-                if EllesmereUI._applyBlizzardConfiguredBorder then EllesmereUI._applyBlizzardConfiguredBorder(inset,"popupMenuButton",1) end
-                local hl = customBtn:CreateTexture(nil, "HIGHLIGHT")
-                hl:SetAllPoints(inset)
-                hl:SetColorTexture(1, 1, 1, 0.1)
-                local cfs = customBtn:GetFontString()
-                if cfs then
-                    local euiFont = EllesmereUI.GetFontPath() or nil
-                    local _, size, flags = cfs:GetFont()
-                    cfs:SetFont(euiFont or "Fonts\\FRIZQT__.TTF", (size or 14) - 2, flags or "")
-                    -- Native mode keeps the branded inline-code labels set by
-                    -- the Layout hook; only explicit modes flat-recolor.
-                    if EllesmereUI._getPopupMenuElementMode
-                       and EllesmereUI._getPopupMenuElementMode() ~= "native"
-                       and EllesmereUI._getPopupMenuButtonTextColor then
-                        local r,g,b=EllesmereUI._getPopupMenuButtonTextColor()
-                        cfs:SetTextColor(r,g,b,1)
-                    end
-                end
-            end
-        end
-
         local _gameMenuBaseHeight = nil
         hooksecurefunc(GameMenuFrame, "Layout", function()
             if InCombatLockdown() then
                 btn:Hide()
                 unlockBtn:Hide()
                 return
-            end
-
-            -- Re-apply accent color to header text on every open (only when skinned)
-            if _reskinMenu then
-                local header = GameMenuFrame.Header
-                if header then
-                    local headerText = header.Text
-                    if headerText and headerText.SetTextColor then
-                        if EllesmereUI._getPopupMenuButtonTextColor then
-                            local r,g,b=EllesmereUI._getPopupMenuButtonTextColor()
-                            headerText:SetTextColor(r,g,b,1)
-                        end
-                    end
-                end
             end
 
             -- Determine which buttons are visible
@@ -4647,27 +4674,17 @@ initFrame:SetScript("OnEvent", function(self, event)
             local lastBtn = anchorBtn
             local euiFont = EllesmereUI.GetFontPath() or "Fonts\\FRIZQT__.TTF"
             local btnFontSize = 13
-            -- Branded two-tone labels are the default (native mode, or when BlizzardSkin is not
-            -- loaded) -- applied via inline color codes in SetText, which works with the
-            -- pause-menu reskin off too. Only an explicitly chosen Element & Text Color mode switches to a plain label + whole-string recolor (inline codes would override SetTextColor otherwise).
-            local elemMode = EllesmereUI._getPopupMenuElementMode
-                and EllesmereUI._getPopupMenuElementMode() or "native"
-            local brandHex
-            if elemMode == "native" then
-                local EG = EllesmereUI.ELLESMERE_GREEN or { r = .27, g = .86, b = .49 }
-                brandHex = EllesmereUI.HexColor(EG.r, EG.g, EG.b)
-            end
+            -- Branded two-tone labels, through inline color codes in SetText, so they
+            -- read the same on Blizzard's menu and on the skinned one.
+            local EG = EllesmereUI.ELLESMERE_GREEN or { r = .27, g = .86, b = .49 }
+            local brandHex = EllesmereUI.HexColor(EG.r, EG.g, EG.b)
 
             if showEUI then
                 btn:Show()
-                if brandHex then
-                    btn:SetText(brandHex .. "Ellesmere|r|cffffffffUI|r")
-                else
-                    btn:SetText("EllesmereUI")
-                end
+                btn:SetText(brandHex .. "Ellesmere|r|cffffffffUI|r")
                 if _reskinMenu then
                     local fs = btn:GetFontString()
-                    if fs then fs:SetFont(euiFont, btnFontSize, ""); if not brandHex and EllesmereUI._getPopupMenuButtonTextColor then local r,g,b=EllesmereUI._getPopupMenuButtonTextColor(); fs:SetTextColor(r,g,b,1) end end
+                    if fs then fs:SetFont(euiFont, btnFontSize, "") end
                 end
                 btn:ClearAllPoints()
                 btn:SetPoint("TOP", lastBtn, "BOTTOM", 0, -12)
@@ -4676,14 +4693,10 @@ initFrame:SetScript("OnEvent", function(self, event)
             end
             if showUnlock then
                 unlockBtn:Show()
-                if brandHex then
-                    unlockBtn:SetText(brandHex .. "EUI|r |cffffffffUnlock Mode|r")
-                else
-                    unlockBtn:SetText("EUI Unlock Mode")
-                end
+                unlockBtn:SetText(brandHex .. "EUI|r |cffffffff" .. EllesmereUI.L("Unlock Mode") .. "|r")
                 if _reskinMenu then
                     local fs2 = unlockBtn:GetFontString()
-                    if fs2 then fs2:SetFont(euiFont, btnFontSize, ""); if not brandHex and EllesmereUI._getPopupMenuButtonTextColor then local r,g,b=EllesmereUI._getPopupMenuButtonTextColor(); fs2:SetTextColor(r,g,b,1) end end
+                    if fs2 then fs2:SetFont(euiFont, btnFontSize, "") end
                 end
                 unlockBtn:ClearAllPoints()
                 unlockBtn:SetPoint("TOP", lastBtn, "BOTTOM", 0, showEUI and -4 or -12)

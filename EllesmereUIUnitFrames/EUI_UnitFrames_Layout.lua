@@ -19,6 +19,9 @@ local ApplyHealthBarTexture, ApplyHealthBarAlpha = I.ApplyHealthBarTexture, I.Ap
 local ApplyClassIconTexture, ResolveRestrictedClassColor = I.ApplyClassIconTexture, I.ResolveRestrictedClassColor
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
+-- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off.
+local M
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v) M = v end
 
 -- A main frame a mini frame can take its look from: the key of a pick
 -- ("player" always; "target" / "focus" while that frame is enabled and
@@ -196,6 +199,7 @@ local ufTextWidths = {
     curhpshort  = 38,  -- "132 K"
     healthshort = 38,
     curmaxhp    = 75,  -- "132 K / 150 K"
+    missinghp   = 38,  -- "18 K"
     curmaxpp    = 75,  -- "132 K / 150 K"
     perhp       = 38,  -- "86%"
     perhpnosign = 30,  -- "86"
@@ -594,14 +598,19 @@ local function UpdateBordersForScale(frame, unit)
     if not frame then return end
     local settings = GetSettingsForUnit(unit)
     if not settings then return end
-    local borderSize = settings.borderSize or 1
-
     -- 1) Main frame border textures.
     if frame.unifiedBorder then
-        local bc = settings.borderColor or { r = 0, g = 0, b = 0 }
-        local textureKey = settings.borderTexture or "solid"
-        EllesmereUI.ApplyBorderStyle(frame.unifiedBorder, borderSize, bc.r, bc.g, bc.b, settings.borderAlpha or 1, textureKey, settings.borderTextureOffset, settings.borderTextureOffsetY, settings.borderTextureShiftX, settings.borderTextureShiftY, "unitframes", borderSize, nil,
-            EllesmereUI.BorderPx(settings.borderSizePx, borderSize, textureKey))
+        local key = UnitToSettingsKey(unit)
+        local source = key == "boss" and ns.UF_BossBorderSettings()
+            or (MINI_BORDER_KEYS[key] and GetMiniDonorSettings(key)) or settings
+        local borderSize = settings.borderSizeOverride or source.borderSize or 1
+        local bc = source.borderColor or { r = 0, g = 0, b = 0 }
+        local textureKey = source.borderTexture or "solid"
+        local x, y = ns.UF_BorderOffsets(key, settings, source)
+        EllesmereUI.ApplyBorderStyle(frame.unifiedBorder, borderSize, bc.r, bc.g, bc.b, source.borderAlpha or 1, textureKey, x, y, source.borderTextureShiftX, source.borderTextureShiftY, "unitframes", borderSize, nil,
+            EllesmereUI.BorderPx(source.borderSizePx, borderSize, textureKey),
+            ns.UF_KeepBorderGradient(source, unit, frame))
+        ns.UF_ApplyBorderGradient(frame.unifiedBorder, source, unit, frame)
     end
 
     -- 2) Gather layout info.
@@ -618,8 +627,7 @@ local function UpdateBordersForScale(frame, unit)
     local btbIsAtt = (btbPos == "top" or btbPos == "bottom")
     local btbH = (settings.bottomTextBar and btbIsAtt) and (settings.bottomTextBarHeight or 16) or 0
 
-    local pStyle = settings.portraitStyle or db.profile.portraitStyle or "attached"
-    if isMini and pStyle == "detached" then pStyle = "attached" end
+    local pStyle = ns.UF_EffectivePortraitStyle(settings, unit)
     local showPortrait = pStyle ~= "none" and settings.showPortrait ~= false
     local isAttached = pStyle == "attached"
     -- Use the side the frame was actually built with, so frames like the pet that
@@ -815,9 +823,7 @@ local function GetFrameDimensions(unit, settingsOnly)
         if G then return G.w, G.h end
     end
     local settings = GetSettingsForUnit(unit)
-    local pStyle = settings.portraitStyle or db.profile.portraitStyle or "attached"
-    local miniUnit = unit == "pet" or unit == "targettarget" or unit == "focustarget" or (unit and unit:match("^boss%d$"))
-    if miniUnit and pStyle == "detached" then pStyle = "attached" end
+    local pStyle = ns.UF_EffectivePortraitStyle(settings, unit, settingsOnly)
     local showPortrait = pStyle ~= "none" and settings.showPortrait ~= false
     local isAttached = pStyle == "attached"
     local pSizeAdj = settings.portraitSize or 0
@@ -939,8 +945,8 @@ local function CreateHealthBar(frame, unit, height, xOffset, settings, rightInse
     ns.ApplyHealthOrientation(health, settings)
     ApplyDarkTheme(health, unit)
 
-    -- Smooth bar interpolation (opt-in).
-    if settings.smoothBars then
+    -- Smooth bar interpolation (opt-in; Relaxed Animations' Bar Fill eases it too).
+    if settings.smoothBars or (M and M.ease) then
         health.smoothing = Enum and Enum.StatusBarInterpolation
             and Enum.StatusBarInterpolation.ExponentialEaseOut
     end
