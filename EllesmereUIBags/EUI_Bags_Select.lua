@@ -738,7 +738,7 @@ local function BuildKeyringButton()
 end
 
 -- The header's icons (Top Bar Icons), right to left from the search box:
--- Sort, Show Bags, Quick Actions, the Junk Marker's coin and WoW Forever's Keyring, each
+-- Sort, WoW Forever's Keyring, Show Bags, Quick Actions and the Junk Marker's coin, each
 -- shown one left of the next shown one; Sell Junk sits left of the coin while a merchant is open, and
 -- mark mode ends when the Junk Marker goes off. Hidden icons keep a point (the
 -- bags overview window hangs from Show Bags). Run at header build, by the
@@ -752,6 +752,16 @@ function EUI_Bags:SyncHeaderIcons()
     self._sortBtn:SetShown(sortOn)
     local forever = ns.BagsForever()
     if sortOn or forever then prev, gap = self._sortBtn, 6 end
+    -- Keyring (WoW Forever only), on by default
+    local keyOn = EUI.IS_FOREVER == true and p.bagShowKeyringIcon ~= false
+    if keyOn and not self._keyringBtn then BuildKeyringButton() end
+    if self._keyringBtn then
+        self._keyringBtn:ClearAllPoints()
+        self._keyringBtn:SetPoint("RIGHT", prev, "LEFT", -gap, 0)
+        self._keyringBtn:SetShown(keyOn)
+        if keyOn then prev, gap = self._keyringBtn, 6 end
+    end
+    if not keyOn and self._keyringWin then self._keyringWin:Hide() end
     local bagsOn = p.bagShowBagsIcon ~= false
     bags:ClearAllPoints()
     bags:SetPoint("RIGHT", prev, "LEFT", -gap, 0)
@@ -783,16 +793,6 @@ function EUI_Bags:SyncHeaderIcons()
     if junkOn and self._junkBtn then
         edge = self._sellJunkBtn:IsShown() and self._sellJunkBtn or self._junkBtn
     end
-    -- Keyring (WoW Forever only), on by default
-    local keyOn = EUI.IS_FOREVER == true and p.bagShowKeyringIcon ~= false
-    if keyOn and not self._keyringBtn then BuildKeyringButton() end
-    if self._keyringBtn then
-        self._keyringBtn:ClearAllPoints()
-        self._keyringBtn:SetPoint("RIGHT", edge, "LEFT", -6, 0)
-        self._keyringBtn:SetShown(keyOn)
-        if keyOn then edge = self._keyringBtn end
-    end
-    if not keyOn and self._keyringWin then self._keyringWin:Hide() end
     -- The leftmost shown icon bounds the search on Forever and the title on EUI.
     if forever then
         local search, header = self._searchBox, bags:GetParent()
