@@ -190,6 +190,9 @@ local DEFAULTS = {
             hashMode    = "percent",
             hashWidth   = 1,
             hashColorR  = 1, hashColorG = 1, hashColorB = 1, hashColorA = 0.7,
+            -- 20% segments (Hash Lines cog): a darker line every 20%, each full
+            -- 20% shaded darker (ns.ERB_LayoutPowerSegments).
+            segmentsEnabled = true,
             expandIfNoResource = false,
             -- Shift elements anchored to the power bar when the spec has no primary
             -- power (e.g. BM/MM Hunter, Focus shows as class resource). "None"/"Up"/

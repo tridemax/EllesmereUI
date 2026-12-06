@@ -922,6 +922,12 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end
 
+        -- Power Bar 20% segments at the preview's fill, as live (bar-wide toggle,
+        -- a power type only); before the rounding, whose body mask takes them.
+        ns.ERB_LayoutPowerSegments(bar,
+            not isHealth and p.primary.segmentsEnabled ~= false and type(ptype) == "number",
+            fR, fG, fB, false, false, nil, pct / 100)
+
         ns.ERB_RoundBar(bar, c)
 
         -- Text in the live formats, from the made-up values.
@@ -2063,7 +2069,8 @@ initFrame:SetScript("OnEvent", function(self)
         return table.concat(out, ", ")
     end
 
-    -- Cog + popup for simple per-bar hash lines (Health/Power). cfg = { parentRgn, getBarData, refreshFn, popupTitle, anchorTo }; returns cogBtn.
+    -- Cog + popup for simple per-bar hash lines (Health/Power). cfg = { parentRgn, getBarData, refreshFn, popupTitle, anchorTo, segments }; returns cogBtn.
+    -- segments: adds the Power Bar's Show 20% Segments toggle (segmentsEnabled, on unless false).
     local function BuildHashCog(cfg)
         local getBarData = cfg.getBarData
         local refreshFn  = cfg.refreshFn or function() end
@@ -2113,6 +2120,13 @@ initFrame:SetScript("OnEvent", function(self)
                   refreshFn()
               end },
         }
+        if cfg.segments then
+            rows[#rows + 1] = { type = "toggle", label = EllesmereUI.L("Show 20% Segments"),
+              tooltip = EllesmereUI.L("Draws a darker line every 20% of the bar and shades each full 20% darker."),
+              get = function() local c = getBarData(); return (c and c.segmentsEnabled) ~= false end,
+              set = function(v) local c = getBarData(); if not c then return end
+                  c.segmentsEnabled = v and true or false; refreshFn() end }
+        end
 
         return EllesmereUI.BuildInlineCog(cfg.parentRgn, {
             anchorTo = cfg.anchorTo, tip = EllesmereUI.L("Hash Lines"),

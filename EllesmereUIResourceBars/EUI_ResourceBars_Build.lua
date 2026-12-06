@@ -252,6 +252,161 @@ function ns.ApplyHashLines(sb, cfg, getMaxFn)
         isPercent, nil, vInset)
 end
 
+-- Power Bar 20% segments (Hash Lines cog: Show 20% Segments, segmentsEnabled,
+-- bar-wide like the hash lines): a darker line every 20% and each full 20%
+-- shaded darker, as on the nameplate class power bar. The power can be
+-- secret, so per-segment step curves turn its percent into each shade's
+-- alpha. A shade is black at 15%: it darkens whatever the fill shows
+-- (texture, gradient, threshold or spender color), as a 15% darker color
+-- does a flat fill. The lines take the bar's base color 55% darker.
+-- Textures on the inner StatusBar: over the fill, under the border, the hash
+-- lines and the overlays, inside its rounded or Blizzard Style mask.
+do
+    local N, SHADE_A = 5, 0.15
+    local curves
+
+    -- The fill at which segment i is full; just under the edge, as the percent is a float.
+    local function FullAt(i) return i / N - 0.001 end
+
+    -- a0 to a1 along the fill from its start (vert: from the bottom, or the top when rev).
+    local function Place(t, bar, a0, a1, vert, rev)
+        t:ClearAllPoints()
+        if not vert then
+            t:SetPoint("TOPLEFT", bar, "TOPLEFT", a0, 0)
+            t:SetPoint("BOTTOMRIGHT", bar, "BOTTOMLEFT", a1, 0)
+        elseif rev then
+            t:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, -a0)
+            t:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", 0, -a1)
+        else
+            t:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 0, a0)
+            t:SetPoint("TOPRIGHT", bar, "BOTTOMRIGHT", 0, a1)
+        end
+    end
+
+    -- Live shading from the player's power pt: every power update.
+    function ns.ERB_PaintPowerSegments(bar, pt)
+        local seg = bar and bar._seg
+        if not (seg and seg.on) then return end
+        if not (UnitPowerPercent and C_CurveUtil) then
+            for i = 1, N do seg.shade[i]:SetAlpha(0) end
+            return
+        end
+        if not curves then
+            curves = {}
+            for i = 1, N do
+                local curve = C_CurveUtil.CreateCurve()
+                curve:SetType(Enum.LuaCurveType.Step)
+                curve:AddPoint(0, 0)
+                curve:AddPoint(FullAt(i), 1)
+                curves[i] = curve
+            end
+        end
+        for i = 1, N do
+            -- straight to SetAlpha: a secret takes no compare
+            local a = UnitPowerPercent("player", pt, true, curves[i])
+            if type(a) == "nil" then a = 0 end
+            seg.shade[i]:SetAlpha(a)
+        end
+    end
+
+    local function Relayout(bar)
+        local seg = bar._seg
+        if seg and seg.on then
+            ns.ERB_LayoutPowerSegments(bar, true, seg.r, seg.g, seg.b, seg.vert, seg.rev, seg.pt)
+        end
+    end
+
+    -- Segments on bar (an outer bar holding the fill StatusBar in ._sb), or none
+    -- when on is false. r, g, b: the bar's base color. vert: the fill runs
+    -- along Y, from the top when rev. pt: the player's power the live shading
+    -- reads; pct (0 to 1): the options preview's fill instead. Laid out again
+    -- only when the length, pixel size, orientation or color changes.
+    function ns.ERB_LayoutPowerSegments(bar, on, r, g, b, vert, rev, pt, pct)
+        local sb = bar and bar._sb
+        if not sb then return end
+        local seg = bar._seg
+        if not on then
+            if seg and seg.on then
+                seg.on = false
+                for i = 1, N do
+                    seg.shade[i]:Hide()
+                    if seg.line[i] then seg.line[i]:Hide() end
+                end
+            end
+            return
+        end
+        if not seg then
+            seg = { shade = {}, line = {} }
+            for i = 1, N do
+                local t = sb:CreateTexture(nil, "ARTWORK", nil, 1)
+                t:SetColorTexture(0, 0, 0, SHADE_A)
+                seg.shade[i] = t
+                if i < N then seg.line[i] = sb:CreateTexture(nil, "OVERLAY", nil, -4) end
+            end
+            bar._seg = seg
+            -- The live bar: a size animation or a width match after the build.
+            if not pct then bar:HookScript("OnSizeChanged", Relayout) end
+        end
+        -- Blizzard Style: the bar-shape mask its fill takes (one per session).
+        local mask = bar._blizzBarMask
+        if mask and seg.mask ~= mask then
+            seg.mask = mask
+            for i = 1, N do
+                seg.shade[i]:AddMaskTexture(mask)
+                if seg.line[i] then seg.line[i]:AddMaskTexture(mask) end
+            end
+        end
+        seg.on, seg.pt = true, pt
+        local len = vert and bar:GetHeight() or bar:GetWidth()
+        local es = bar:GetEffectiveScale()
+        if not (issecretvalue and (issecretvalue(len) or issecretvalue(es))) and es > 0
+           and (seg.len ~= len or seg.es ~= es or seg.vert ~= vert or seg.rev ~= rev
+                or seg.r ~= r or seg.g ~= g or seg.b ~= b) then
+            seg.len, seg.es, seg.vert, seg.rev, seg.r, seg.g, seg.b = len, es, vert, rev, r, g, b
+            local px = PP.perfect / es
+            local dr, dg, db = EllesmereUI.DarkenColor(r, g, b, 0.55)
+            -- The lines sit between the segments, which share the rest of the length equally.
+            local inner = len - (N - 1) * px
+            local a0 = 0
+            for i = 1, N do
+                local a1 = math.floor(inner * i / N / px + 0.5) * px + (i - 1) * px
+                Place(seg.shade[i], bar, a0, a1, vert, rev)
+                local l = seg.line[i]
+                if l then
+                    Place(l, bar, a1, a1 + px, vert, rev)
+                    l:SetColorTexture(dr, dg, db, 1)
+                end
+                a0 = a1 + px
+            end
+        end
+        for i = 1, N do
+            seg.shade[i]:Show()
+            if seg.line[i] then seg.line[i]:Show() end
+        end
+        if pct then
+            for i = 1, N do seg.shade[i]:SetAlpha(pct >= FullAt(i) and 1 or 0) end
+        else
+            ns.ERB_PaintPowerSegments(bar, pt)
+        end
+    end
+
+    -- BuildBars' pass for the Power Bar, before its rounding (the body mask
+    -- takes the textures): on while the bar shows a power type, which Ebon
+    -- Might (a buff timer) is not.
+    function ns.ERB_BuildPowerSegments(bar, prof, pp, ori, pt)
+        local on = prof.primary.segmentsEnabled ~= false and type(pt) == "number"
+        local r, g, b = 1, 1, 1
+        if pp.customColored then
+            r, g, b = pp.fillR or 1, pp.fillG or 1, pp.fillB or 1
+        else
+            local pc = POWER_COLORS[pt]
+            if pc then r, g, b = pc[1], pc[2], pc[3] end
+        end
+        ns.ERB_LayoutPowerSegments(bar, on, r, g, b,
+            ns.IsVerticalOrientation(ori), ori == "VERTICAL_DOWN", pt)
+    end
+end
+
 -- Moving-hash overlay for the Guardian Ironfur bar, above the inner StatusBar fill so
 -- ticks are never covered. Ticks pool in ironfurTickTex (secondaryBar is a singleton).
 local ironfurTickTex = {}
@@ -670,6 +825,7 @@ local function BuildBars()
         -- Bar texture (must be applied before colors since SetStatusBarTexture resets vertex color).
         -- Same per-bar rule as health: power's own key only while splitTex is on.
         ApplyBarTexture(primaryBar, (p.splitTex == true and pp.barTexture) or g.barTexture or "none")
+        ns.ERB_BuildPowerSegments(primaryBar, p, pp, ppOri, cachedPrimary)
         ns.ERB_RoundBar(primaryBar, pp)
 
         -- Colors: custom colored > power type color. Gradient is additive: when on

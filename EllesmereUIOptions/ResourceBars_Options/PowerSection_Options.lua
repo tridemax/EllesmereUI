@@ -852,6 +852,7 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
         getBarData = function() return DB().primary end,
         refreshFn = function() RebuildPower() end,
         popupTitle = EllesmereUI.L("Power Bar Hash Lines"),
+        segments = true,
     })
     -- Thresholds have their own per-spec system, so lock the slot during a Spec Overrides editing session.
     if EllesmereUI.SpecOverrides_AttachEditLock and not EllesmereUI._prebuilding then

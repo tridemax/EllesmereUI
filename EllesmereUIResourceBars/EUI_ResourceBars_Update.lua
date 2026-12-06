@@ -561,6 +561,8 @@ local function UpdatePrimaryBar()
     -- Fill: eased only while the bar's Smooth Bars item is on (see the health
     -- handler note).
     primaryBar:SetValue(cur)
+    -- 20% segments: the shading of the full ones (ns.ERB_LayoutPowerSegments).
+    if primaryBar._seg then ns.ERB_PaintPowerSegments(primaryBar, cachedPrimary) end
 
     if pp.textFormat ~= "none" and not _G._ERB_TextHiddenByForm(pp) then
         local fmt = ns.PowerTextFormat(pp.textFormat, cachedPrimary)
