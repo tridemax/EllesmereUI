@@ -1,15 +1,17 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
-if not EllesmereUI.IS_FOREVER then return end
 -------------------------------------------------------------------------------
 -- EllesmereUIQuestTracker_Forever.lua
 --
--- WoW Forever only: quest sorting, filtering and zone auto-track (behind the
--- Experimental Quest Tools switch), objective progress colors, completion
--- sounds and party progress announcements. Nothing here exists on retail:
--- the file returns above, and the loader, the skin and the options reach it
--- only through EQT fields that are nil there.
+-- The quest tools: quest sorting, filtering and zone auto-track, objective
+-- progress colors, completion sounds and party progress announcements. Our
+-- own tracker reads them on both clients (its list is a view of the watch
+-- list, never an edit of it). Under Blizzard's tracker they act on WoW
+-- Forever alone, behind the Experimental Quest Tools switch: on retail the
+-- entry points the loader and the skin reach do nothing there (the end of
+-- this file).
 -------------------------------------------------------------------------------
 local _, ns = ...
+if EllesmereUI.IS_FOREVER ~= true and ns.TRACKER_DEV ~= true then return end   -- RETAIL TRACKER GATE
 local EQT = ns.EQT
 local function Cfg(k) return EQT.Cfg(k) end
 
@@ -84,6 +86,10 @@ local logInfo, logHeader, logIndex = {}, {}, {}  -- by questID
 -- around another map.
 local ownIndex = {}
 local passZone, passInInstance, passInstance, passForeign
+-- Quests with a map point inside the player's zone this pass, and those seen
+-- in the area since entering it (kept until the zone changes).
+local onZone, keptZone = {}, {}
+local keptZoneName, passMapFallback
 
 -- The custom tracker (Custom.lua) sorts, filters and auto-tracks its own list
 -- with no watch edits, so the tools need no experimental switch there.
@@ -160,6 +166,31 @@ local function FillWatched()
     end
 end
 
+-- Whether a map lies in the zone, by the map the point landed on. The map
+-- tree is static, so the answer depends on that map and the zone alone: kept
+-- per zone map and wiped when the player's map changes.
+local inZoneMemo, inZoneMemoMap = {}, nil
+
+-- A point on mapID lies in that zone or a map inside it (a neighbour drawn on
+-- it, like Moonglade on Winterspring, does not); no answer counts.
+local function PointInZone(mapID, x, y)
+    local at = C_Map.GetMapInfoAtPosition(mapID, x, y)
+    if not at then return true end
+    local landed = at.mapID
+    if not landed then return false end
+    if inZoneMemoMap ~= mapID then wipe(inZoneMemo); inZoneMemoMap = mapID end
+    local known = inZoneMemo[landed]
+    if known ~= nil then return known end
+    local found, m = false, landed
+    while m and m ~= 0 do
+        if m == mapID then found = true; break end
+        local mi = C_Map.GetMapInfo(m)
+        m = mi and mi.parentMapID
+    end
+    inZoneMemo[landed] = found
+    return found
+end
+
 local function Snapshot()
     wipe(logList); wipe(logInfo); wipe(logHeader); wipe(logIndex)
     passZone = GetRealZoneText()
@@ -193,19 +224,42 @@ local function Snapshot()
         wipe(ownIndex)
         for questID, i in pairs(logIndex) do ownIndex[questID] = i end
     end
+    -- Quest points read on the player's own map, not the POI map, which
+    -- follows the World Map; an empty read falls back to isOnMap.
+    wipe(onZone)
+    if keptZoneName ~= passZone then wipe(keptZone); keptZoneName = passZone end
+    passMapFallback = false
+    if playerMap and not passInInstance
+       and (FilterCfg("filterZone") or AutoOn() or SortUses("zone")) then
+        local points = C_QuestLog.GetQuestsOnMap(playerMap)
+        if points and points[1] then
+            for _, p in ipairs(points) do
+                if PointInZone(playerMap, p.x, p.y) then onZone[p.questID] = true end
+            end
+        else
+            passMapFallback = not passForeign
+        end
+    end
 end
 
 -- "Current area": the quest log header names the zone the player is in, or
 -- the instance (exact names: a city is its own zone, so Orgrimmar is not
 -- Durotar). Quests under a class or profession header name no zone, so in
--- the open world a quest whose objectives are on the current map counts too;
+-- the open world a quest with a map point in the current zone counts too;
 -- inside an instance that flag also counts the parent zone's quests, so only
 -- the header decides there.
 local function InArea(info, header)
     if header and (header == passZone or (passInInstance and header == passInstance)) then
         return true
     end
-    return not passInInstance and info.isOnMap == true
+    if passInInstance then return false end
+    -- Kept once seen, so a quest whose local objective is done stays.
+    local questID = info.questID
+    if onZone[questID] or (passMapFallback and info.isOnMap == true) then
+        keptZone[questID] = true
+        return true
+    end
+    return keptZone[questID] == true
 end
 
 local function IsFiltered(questID, superID)
@@ -329,7 +383,7 @@ local TYPE_RANK = {
 
 -- Zone sort keys by quest log header ("1" + the lowercased name), built once
 -- per header: zone names are a fixed set.
-local zoneSortKey = {}
+local zoneSortKey, zoneNearKey = {}, {}
 
 local function SortKeyFor(mode, questID, rank)
     if mode == "zone" then
@@ -341,7 +395,11 @@ local function SortKeyFor(mode, questID, rank)
         if not key then
             key = "1" .. header:lower()
             zoneSortKey[header] = key
+            zoneNearKey[header] = "0" .. key
         end
+        -- A quest with an objective here follows the current zone's quests.
+        local info = logInfo[questID]
+        if info and InArea(info, header) then return zoneNearKey[header] end
         return key
     elseif mode == "progress" then
         -- Most complete first: negated share of all objective counts.
@@ -1026,6 +1084,18 @@ function EQT.ColorObjectiveLines(block)
             if objectives and type(key) == "number" then
                 stampText[fs], stampStyle[fs], stampGen[fs] = fs:GetText(), fs.colorStyle, gen
             end
+        end
+    end
+end
+
+-- Retail: the tools serve our own tracker alone. Under Blizzard's tracker
+-- there, the entry points the loader and the skin reach do nothing, so no
+-- watch list edit, header button or line color of ours ever runs on it.
+if EllesmereUI.IS_FOREVER ~= true then
+    for _, name in ipairs({ "ApplyQuestWatches", "ApplyQuestProgress", "ColorObjectiveLines", "ObjColorsWanted" }) do
+        local fn = EQT[name]
+        EQT[name] = function(...)
+            if ns.UseCustomTracker() then return fn(...) end
         end
     end
 end

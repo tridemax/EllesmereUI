@@ -766,26 +766,38 @@ end
 
 -- Windows: the Window Skins' one Corner Radius (every reskinned window that
 -- rounds, and the Quest Details window at its next open).
-Looks.Register({
-    tab = "windows", id = "windowskins", order = 30, folder = BSK, theme = false,
-    label = EllesmereUI.L("Window Skins"),
-    open = { BSK, "Blizzard Window Skins", "GLOBAL SETTINGS" },
-    available = BSKAvailable,
-    instances = Root,
-    refresh = function() if EllesmereUI._WSkinRefreshStyles then EllesmereUI._WSkinRefreshStyles() end end,
-    controls = {
-        radius = {
-            get = function() return tonumber(EllesmereUIDB.blizzWinCornerRadius) or 0 end,
-            keys = function(inst, v, add) add("blizzWinCornerRadius") end,
-            set = function(inst, v) BLook().WindowRadius(v) end,
-            skip = function()
-                if EllesmereUI.BlizzWindowSkinsKilled and EllesmereUI.BlizzWindowSkinsKilled() then
-                    return { note = EllesmereUI.L("window skins are off for this profile") }
-                end
-            end,
+do
+    local WB = PrefixBorder("blizzWin", nil, false, true)
+    Looks.Register({
+        tab = "windows", id = "windowskins", order = 30, folder = BSK, theme = false,
+        label = EllesmereUI.L("Window Skins"),
+        sub = EllesmereUI.L("corner radius only"),
+        -- The skin's own border for the preview (nil on Default); the look never writes it.
+        ownBorder = function()
+            if not EllesmereUIDB.blizzWinBorderTexture then return nil end
+            return WB.borderStyle.get(), WB.borderSize.get(), WB.borderColor.get()
+        end,
+        open = { BSK, "Blizzard Window Skins", "GLOBAL SETTINGS" },
+        available = BSKAvailable,
+        instances = Root,
+        refresh = function() if EllesmereUI._WSkinRefreshStyles then EllesmereUI._WSkinRefreshStyles() end end,
+        controls = {
+            radius = {
+                get = function() return tonumber(EllesmereUIDB.blizzWinCornerRadius) or 0 end,
+                keys = function(inst, v, add) add("blizzWinCornerRadius") end,
+                set = function(inst, v) BLook().WindowRadius(v) end,
+                skip = function()
+                    if EllesmereUI.BlizzWindowSkinsKilled and EllesmereUI.BlizzWindowSkinsKilled() then
+                        return { note = EllesmereUI.L("window skins are off for this profile") }
+                    end
+                    -- Unset is the EllesmereUI style (the atlas edge), which rounds.
+                    local style = EllesmereUIDB.blizzWinBorderTexture
+                    if style ~= "default" and not StyleRounds(style) then return NeedsRound() end
+                end,
+            },
         },
-    },
-})
+    })
+end
 
 -- Bars: Timer Bars (Blizzard's breath, fatigue and feign death bars). Reskin
 -- Timer Bars is opt-in: skipped while off. Its border is configured only once
@@ -1010,8 +1022,8 @@ end
 
 -------------------------------------------------------------------------------
 --  Windows: Quest Tracker (its background; the border is opt-in: Border Size
---  0 draws none, and the border controls skip it while it is off). The WoW
---  Forever EUI tracker always draws its own look (no style gate then).
+--  0 draws none, and the border controls skip it while it is off). The EUI
+--  tracker always draws its own look (no style gate then).
 -------------------------------------------------------------------------------
 do
     local QT = "EllesmereUIQuestTracker"
@@ -1024,7 +1036,7 @@ do
         tab = "windows", id = "questtracker", order = 50, folder = QT,
         label = EllesmereUI.L("Quest Tracker"),
         open = function()
-            return QT, (EllesmereUI.IS_FOREVER and Custom_()) and "EUI Quest Tracker" or "Quest Tracker", "DISPLAY"
+            return QT, Custom_() and "EUI Quest Tracker" or "Quest Tracker", "DISPLAY"
         end,
         available = function() return Look() ~= nil and DB() ~= nil end,
         profile = Profile,
@@ -1172,16 +1184,16 @@ do
                     if mode == "class" or mode == "accent" then return { mode = mode } end
                     -- Over a copy of the defaults (none for the table): the
                     -- color an unset border draws.
-                    local r, g, b = 1, 1, 1
+                    local r, g, b, a = 1, 1, 1, 1
                     if own and inst.tbl == inst.live and ns.OwnListBorderCustomColor then
-                        r, g, b = ns.OwnListBorderCustomColor()
+                        r, g, b, a = ns.OwnListBorderCustomColor()
                     elseif own and type(own.borderColor) == "table" then
                         local c = own.borderColor
-                        r, g, b = c.r or 1, c.g or 1, c.b or 1
+                        r, g, b, a = c.r or 1, c.g or 1, c.b or 1, c.a or 1
                     elseif ns.ThemeBorder then
                         r, g, b = ns.ThemeBorder()
                     end
-                    return Custom(r, g, b, 1)
+                    return Custom(r, g, b, a)
                 end,
                 keys = function(inst, v, add)
                     if inst.missing then add(inst.missing) else add("borderColorMode"); add("borderColor") end
@@ -1189,7 +1201,7 @@ do
                 set = function(inst, v)
                     local L = Look()
                     L.PickMode(v.mode)
-                    if v.mode == "custom" then L.SetCustom(v.r, v.g, v.b) end
+                    if v.mode == "custom" then L.SetCustom(v.r, v.g, v.b, v.a) end
                 end,
             },
         },

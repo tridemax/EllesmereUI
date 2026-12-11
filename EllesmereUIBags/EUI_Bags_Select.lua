@@ -323,7 +323,7 @@ local function MarkJunkPool(pool, optCoin)
         if (marking or btn._junkCoin) and btn:IsShown() and btn:GetParent():IsShown() then
             local bag, slot = btn:GetParent():GetID(), btn:GetID()
             local id = keep and C_Container.GetContainerItemID(bag, slot)
-            ns.PaintJunkCoin(btn, id and EUI_CategoryManager:IsJunk(id, nil, bag, slot) or false)
+            ns.PaintJunkCoin(btn, id and EUI_CategoryManager:IsJunk(id, nil, nil, bag, slot) or false)
         end
     end
 end
@@ -781,6 +781,9 @@ function EUI_Bags:SyncHeaderIcons()
     -- Quick Actions (EllesmereUIBags_QuickActions.lua), off by default
     local quick = ns.SyncQuickActionsIcon(prev, gap)
     if quick then prev, gap = quick, 6 end
+    -- Protected Items (EllesmereUIBags_Protect.lua), off by default
+    local protect = ns.SyncProtectIcon and ns.SyncProtectIcon(prev, gap)
+    if protect then prev, gap = protect, 6 end
     local junkOn = EUI_CategoryManager:IsJunkMarkerEnabled()
     if junkOn and not self._junkBtn then BuildButtons() end
     if self._junkBtn then
@@ -813,7 +816,17 @@ end
 -- refundable (Blizzard's own right-click never sells those without asking, and
 -- a fresh purchase of a marked item would otherwise go unasked). Returns how
 -- many junk items it kept back (the summary counts them as not sold).
-local function GatherJunkSlots(slots, ids, guids, setGear)
+-- greys: every grey but the protected ones instead of what the Junk Marker
+-- calls junk (Auto Sell Junk with the marker off, see EllesmereUIQoL; one-time
+-- sale marks belong to the marker, so they sell only without greys).
+local function SweepJunk(info, bag, slot, greys)
+    if greys then
+        return info.quality == Enum.ItemQuality.Poor and not ns.IsItemProtected(info.itemID)
+    end
+    return EUI_CategoryManager:IsJunk(info.itemID, info.quality, nil, bag, slot)
+end
+
+local function GatherJunkSlots(slots, ids, guids, setGear, greys)
     local special = ns.SpecialBags()
     local pinned = PinnedItems()
     local kept = 0
@@ -821,7 +834,7 @@ local function GatherJunkSlots(slots, ids, guids, setGear)
         if not (special and special[bag]) then
             for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
                 local info = C_Container.GetContainerItemInfo(bag, slot)
-                if info and info.itemID and EUI_CategoryManager:IsJunk(info.itemID, info.quality, bag, slot) then
+                if info and info.itemID and SweepJunk(info, bag, slot, greys) then
                     if EUI_CategoryManager:SaleBlocker(bag, slot, info, setGear, pinned) then
                         kept = kept + 1
                     else
@@ -842,15 +855,15 @@ end
 -- its slot has emptied; the summary (what sold, and what was left unsold)
 -- waits for the server to answer the sales in flight, 2 s at most.
 -- force: the caller saw MERCHANT_SHOW, which can run before Bags' own merchant
--- flag is set.
-function EUI_Bags:SellJunk(force)
+-- flag is set. greys: see GatherJunkSlots.
+function EUI_Bags:SellJunk(force, greys)
     if self._junkSelling or InCombatLockdown() or not (force or _openItemPanels.merchant) then return end
     self._junkSelling = true
     EUI_CategoryManager:PruneSellOnce()
     -- Built once per sweep: every bag refresh rebuilds this same table in place
     local setGear = EUI_CategoryManager:GetSetGearLookup()
     local slots, ids, guids, values, sent = {}, {}, {}, {}, {}
-    local kept = GatherJunkSlots(slots, ids, guids, setGear)
+    local kept = GatherJunkSlots(slots, ids, guids, setGear, greys)
     local i, done = 0, false
     local function Landed(k)
         local key = slots[k]
@@ -928,7 +941,7 @@ function EUI_Bags:SellJunk(force)
             -- Still the gathered item, and not locked
             if info and info.itemID == ids[i] and not info.isLocked
                 and (not guids[i] or EUI_CategoryManager:GetSlotGUID(bag, slot) == guids[i])
-                and EUI_CategoryManager:IsJunk(info.itemID, info.quality, bag, slot)
+                and SweepJunk(info, bag, slot, greys)
                 and not EUI_CategoryManager:SaleBlocker(bag, slot, info, setGear, PinnedItems()) then
                 values[i] = ((info.hyperlink and select(11, GetItemInfo(info.hyperlink))) or 0) * (info.stackCount or 1)
                 sent[#sent + 1] = i

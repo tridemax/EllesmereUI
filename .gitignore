@@ -48,3 +48,8 @@ __pycache__/
 # This fork's own tracked tooling
 !/.tools/deploy.ps1
 !/.tools/tests/test_bags_sell_once.lua
+
+# Wisp & Ruin: the game's own addon folder stays on the maintainer's PC until it is
+# ready. Its resident file and options page are tracked; they stand down wherever the
+# client has no such addon (EllesmereUI.HELD_BACK_ADDONS in EllesmereUI.lua).
+/EllesmereUIWispAndRuin/

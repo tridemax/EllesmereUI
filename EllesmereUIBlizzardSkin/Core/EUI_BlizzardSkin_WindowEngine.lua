@@ -167,6 +167,17 @@ local function FadeNineSlice(nsl)
 end
 WSkin.FadeNineSlice = FadeNineSlice
 
+-- A BackdropTemplate frame's nine pieces (regions on the frame itself) hidden,
+-- for a backdrop whose shell fade does not hold. Only a new SetBackdrop shows
+-- them again, so the caller runs this from its show pass as well.
+function WSkin.HideBackdrop(frame)
+    if not frame or frame:IsForbidden() then return end
+    for i = 1, #NINESLICE_PIECES do
+        local p = frame[NINESLICE_PIECES[i]]
+        if p and p.Hide then p:Hide() end
+    end
+end
+
 -------------------------------------------------------------------------------
 --  Restrip registry: frames Blizzard repaints get re-faded on demand. Every
 --  texture the engine itself created is protected via the frame's FFD entry.
@@ -321,6 +332,21 @@ local function ShellLayers(d, border)
     return list, moved
 end
 
+-- A shell's ring (a frame of ours) -> the shell it rounds with. The ring is
+-- fitted to its size at the pass (a Glow / Shadow ring caps its corners at
+-- half its short side), and a shell is often skinned before Blizzard lays it
+-- out (the Game Menu sizes itself to its buttons on show): the ring kept the
+-- corners of the small frame, nearly square around the rounded body. Each
+-- ring is hooked once, whichever shells it serves in turn; a resize fits the
+-- shell again only while that ring is its rounded one, and only when the
+-- corners change at the new size (EUI.RoundedResized).
+local ringShell = setmetatable({}, { __mode = "k" })
+local function RingResized(ring)
+    local frame = ringShell[ring]
+    local d = frame and FFD[frame]
+    if d and d.rounded and d.roundRing == ring then EUI.RoundedResized(frame) end
+end
+
 local function RoundShell(frame, d)
     if not (frame and d) or frame:IsForbidden() then return end
     local avoid = d.roundAvoid
@@ -350,6 +376,10 @@ local function RoundShell(frame, d)
     EUI.RoundCorners(frame, radius, _roundOpts)
     _roundOpts.textures, _roundOpts.border, _roundOpts.corners = nil, nil, nil
     d.rounded, d.roundKey, d.roundRing, d.roundStyleKey, d.roundCorners = true, radius, border, style, corners
+    if border then
+        if not ringShell[border] then border:HookScript("OnSizeChanged", RingResized) end
+        ringShell[border] = frame
+    end
 end
 
 -- A shell whose Blizzard content reaches some of its corners (region: the
@@ -393,7 +423,10 @@ function WSkin.ShellRoundLayers(frame, a, b, c)
     local extra = d.roundExtra
     if not extra then extra = {}; d.roundExtra = extra end
     extra[1], extra[2], extra[3] = a, b, c
-    if d.atlasBorderTex then d.roundShell = true end
+    if d.atlasBorderTex and not d.roundShell then
+        d.roundShell = true
+        WSkin.HandShellRing(d)
+    end
     RoundShell(frame, d)
 end
 
@@ -909,6 +942,22 @@ function WSkin.RegisterWindowBorder(host, defaultEdge, body, topLeft, bottomRigh
     end
 end
 
+-- A shell is marked round (roundShell) after its atlas border registered, and
+-- that registration painted a configured ring which HandRoundBorder skipped
+-- (the body was not round yet): the body then rounded with no ring and a
+-- Solid, Glow or Shadow ring kept square corners. Paint the ring again once
+-- the mark is set, so it is handed in as it is on a live border change.
+function WSkin.HandShellRing(d)
+    local host = d.atlasBorderFrame
+    local hd = host and windowBorders[host]
+    if not (hd and EllesmereUIDB and EllesmereUIDB.blizzWinBorderTexture) then return end
+    if InCombatLockdown() then
+        ns.CombatQueue.Defer("WindowSkinBorders", WSkin.RefreshBorders)
+    else
+        PaintWindowBorder(host, hd)
+    end
+end
+
 function WSkin.RegisterWindowIconBorder(host, defaultEdge, tint, modeTab, pixelSampling)
     local d = GetFFD(host)
     d.windowItemQuality = tint ~= nil
@@ -1100,7 +1149,10 @@ function WSkin.Shell(winKey, frame, opts)
         WSkin.AtlasBorder(frame)
         -- Every layer this shell draws at the corners is the engine's own
         -- (the 1px line a missing atlas falls back to stays square).
-        if d.atlasBorderTex then d.roundShell = true end
+        if d.atlasBorderTex and not d.roundShell then
+            d.roundShell = true
+            WSkin.HandShellRing(d)
+        end
     end
     WSkin.AdoptShell(winKey, frame)
 end

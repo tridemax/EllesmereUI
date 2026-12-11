@@ -141,6 +141,19 @@ local function DropFriendlySide(unit, nameplate)
     end
 end
 
+-- The name-only player's Y offset (+ the baseline lift, ns.FRIENDLY_Y_BASE) on
+-- Blizzard's UnitFrame: from the friendly add and from the flip back after a
+-- duel, whose UnitFrame may carry Blizzard's acquire anchors (an enemy add).
+local function LiftNameOnlyFrame(nameplate, db)
+    local uf = nameplate.UnitFrame
+    local yOff = (db.friendlyNameOnlyYOffset or 0) + ns.FRIENDLY_Y_BASE
+    if yOff ~= 0 and uf then
+        uf:SetPoint("TOPLEFT", nameplate, "TOPLEFT", 0, yOff)
+        uf:SetPoint("BOTTOMRIGHT", nameplate, "BOTTOMRIGHT", 0, yOff)
+        _npYOffsetState[nameplate] = true
+    end
+end
+
 -- Watches a friendly/pending unit for becoming attackable (e.g. duel start)
 local function PendingWatcherOnEvent(self, event, u)
     if not UnitCanAttack("player", u) then return end
@@ -177,7 +190,13 @@ local function EnemyWatcherOnEvent(self, event, u)
         pendingUnits[u] = currentPlate
         pendingWatchers[u] = AcquirePendingWatcher(u)
         if ns.TryAddFriendlyPlate then ns.TryAddFriendlyPlate(u) end
-        ns.NP_SyncNameOnlyMarker(currentPlate, u)
+        -- A UNIT_FLAGS-only flip reaches no Blizzard name update; redo ours.
+        ns.NP_RestoreNameOnlyPlayer(currentPlate, u)
+        -- A plate added as an enemy never got the name-only lift.
+        local db = p or defaults
+        if ns.FriendlyNameOnlyNow(db) and UnitIsPlayer(u) then
+            LiftNameOnlyFrame(currentPlate, db)
+        end
     end
 end
 
@@ -201,6 +220,11 @@ AcquireEnemyWatcher = function(unit)
         enemyWatcherFrames[unit] = watcher
     end
     watcher:RegisterUnitEvent("UNIT_FLAGS", unit)
+    -- Blizzard's frame needs its own faction event back (HideBlizzardFrame cut it)
+    -- to leave its health-bar layout at duel end; else that bar shows, frozen.
+    local np = C_NamePlate.GetNamePlateForUnit(unit)
+    local uf = np and np.UnitFrame
+    if uf and not uf:IsForbidden() then uf:RegisterUnitEvent("UNIT_FACTION", unit) end
     return watcher
 end
 
@@ -441,14 +465,7 @@ manager:SetScript("OnEvent", function(self, event, unit)
                         uf:Show()
                     end
                 end
-                -- Apply Y-offset (+ the name-only baseline lift; see
-                -- ns.FRIENDLY_Y_BASE)
-                local yOff = (db.friendlyNameOnlyYOffset or 0) + ns.FRIENDLY_Y_BASE
-                if yOff ~= 0 and nameplate.UnitFrame then
-                    nameplate.UnitFrame:SetPoint("TOPLEFT", nameplate, "TOPLEFT", 0, yOff)
-                    nameplate.UnitFrame:SetPoint("BOTTOMRIGHT", nameplate, "BOTTOMRIGHT", 0, yOff)
-                    _npYOffsetState[nameplate] = true
-                end
+                LiftNameOnlyFrame(nameplate, db)
                 -- Font is applied globally via SystemFont_NamePlate override
             end
             return
@@ -456,6 +473,11 @@ manager:SetScript("OnEvent", function(self, event, unit)
         pendingUnits[unit] = nil
         if wasPending then DropFriendlySide(unit, nameplate) end
         local plate = AttachEnemyPlate(unit, nameplate)
+        -- A duel or Mind Control target re-added while hostile still needs the
+        -- duel-end switch back to friendly (open world only, where duels happen).
+        if factionFrameActive and UnitIsPlayer(unit) then
+            enemyWatchers[unit] = AcquireEnemyWatcher(unit)
+        end
         -- If this plate is the current target, update the cached ref so class power pips
         -- track it immediately: no PLAYER_TARGET_CHANGED fires on recycle for the same target.
         if UnitIsUnit(unit, "target") then

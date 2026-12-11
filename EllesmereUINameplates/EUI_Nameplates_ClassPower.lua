@@ -12,6 +12,10 @@ if not I or I.broken then return end
 I.broken = true
 
 local type = type
+-- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: a bar takes a secret only when it
+-- is a tagged quantity: a power count is, the Vengeance soul fragment cast count
+-- is not. The one site below is tagged the same.
+local IS_122 = EllesmereUI.IS_122 == true
 local PP = EllesmereUI.PP
 local UnitHealthMax = UnitHealthMax
 local C_UnitAuras = C_UnitAuras
@@ -54,8 +58,8 @@ local CP_BOTTOM_GAP = 2
 ns.CP_BOTTOM_GAP = CP_BOTTOM_GAP
 
 -- Optional pip shapes. Rectangle (default) and square are plain boxes (no mask); the rest are
--- carved from a square fill by a portrait-set mask with a matching border texture (same shape
--- art as the Cooldown Manager). On ns (cap).
+-- carved from a square fill by a portrait-set mask (same shape art as the Cooldown Manager).
+-- On ns (cap).
 ns.CP_SHAPE = {
     WHITE = "Interface\\Buttons\\WHITE8X8",
     MASKS = {
@@ -64,12 +68,10 @@ ns.CP_SHAPE = {
         hexagon = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\hexagon_mask.tga",
         shield  = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\shield_mask.tga",
     },
-    BORDERS = {
-        circle  = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\circle_border.tga",
-        diamond = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\diamond_border.tga",
-        hexagon = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\hexagon_border.tga",
-        shield  = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\shield_border.tga",
-    },
+    -- Border outset per pixel of thickness: the mask's half-size (64) over its nearest edge,
+    -- so growing the masked backplate by this much moves its nearest edge out by one pixel
+    -- (the rest a little more).
+    BORDER_GROW = { circle = 1.25, diamond = 1.6, hexagon = 1.2, shield = 1.36 },
     -- Shapes drawn on a 1:1 (square) footprint instead of the wide pip rectangle.
     SQUARE = { square = true, circle = true, diamond = true, hexagon = true, shield = true },
 }
@@ -170,8 +172,8 @@ local CLASS_POWER_MAP = {
 }
 
 -- Apply the configured shape + optional border to one pip (and its bg). rectangle/square: plain
--- box, no mask, border = one solid box behind the pip. Other shapes: carve fill+bg with a mask,
--- frame with the matching border texture. Idempotent. bSize is pip-local (pixel-snapped) units.
+-- box, no mask. Other shapes: carve fill+bg with a mask. Border = one solid box behind the pip,
+-- carved by the same mask when shaped. Idempotent. bSize is pip-local (pixel-snapped) units.
 function ns.ApplyPipShape(plate, pip, shape, borderOn, bc, bSize)
     local bg = pip._bg
     -- Icon shapes draw real atlas art (set in the render): drop mask, borders, and the dark bg.
@@ -181,7 +183,6 @@ function ns.ApplyPipShape(plate, pip, shape, borderOn, bc, bSize)
             if bg then pcall(bg.RemoveMaskTexture, bg, pip._shapeMask) end
             pip._shapeMask:Hide()
         end
-        if pip._border then pip._border:Hide() end
         if pip._borderBox then pip._borderBox:Hide() end
         if bg then bg:Hide() end
         return
@@ -202,40 +203,50 @@ function ns.ApplyPipShape(plate, pip, shape, borderOn, bc, bSize)
         pip._shapeMask:Hide()
     end
 
-    local borderPath = ns.CP_SHAPE.BORDERS[shape]
-    if borderOn and borderPath then
-        -- Masked shapes: matching outline texture, sized to the pip.
-        if not pip._border then pip._border = plate:CreateTexture(nil, "OVERLAY", nil, 4) end
-        local b = pip._border
-        b:SetTexture(borderPath)
-        b:SetVertexColor(bc.r, bc.g, bc.b, bc.a or 1)
-        b:ClearAllPoints()
-        b:SetAllPoints(pip)
-        b:Show()
-        if pip._borderBox then pip._borderBox:Hide() end
-    elseif borderOn then
-        -- Boxy shapes (rectangle/square): one solid box behind the pip, poking out bSize on
-        -- every side as a uniform outline. A single texture rounds as one piece, staying crisp.
-        if pip._border then pip._border:Hide() end
+    if borderOn then
+        local a = bc.a or 1
+        local box = pip._borderBox
+        -- This pass runs on every power update (a 10 Hz poll for string resources): a box
+        -- still shown with the shape, thickness and color it was painted with is left as
+        -- it is. It hangs off the pip by anchors, so it follows the pip by itself; any
+        -- hide (HidePipDecor, the icon shapes, the preview) makes the next pass paint it.
+        if box and box:IsShown() and pip._bdShape == shape and pip._bdSize == bSize
+           and pip._bdR == bc.r and pip._bdG == bc.g and pip._bdB == bc.b and pip._bdA == a then
+            return
+        end
+        -- One solid box behind the pip, poking out on every side as the outline. Masked shapes
+        -- carve it with their own mask, grown so each edge sits bSize out from the pip's edge.
         if not pip._borderBox then
             pip._borderBox = plate:CreateTexture(nil, "OVERLAY", nil, 1)
             pip._borderBox:SetTexture(ns.CP_SHAPE.WHITE)
         end
-        local box = pip._borderBox
-        box:SetVertexColor(bc.r, bc.g, bc.b, bc.a or 1)
+        box = pip._borderBox
+        local grow = bSize * (ns.CP_SHAPE.BORDER_GROW[shape] or 1)
+        box:SetVertexColor(bc.r, bc.g, bc.b, a)
         box:ClearAllPoints()
-        box:SetPoint("TOPLEFT", pip, "TOPLEFT", -bSize, bSize)
-        box:SetPoint("BOTTOMRIGHT", pip, "BOTTOMRIGHT", bSize, -bSize)
+        box:SetPoint("TOPLEFT", pip, "TOPLEFT", -grow, grow)
+        box:SetPoint("BOTTOMRIGHT", pip, "BOTTOMRIGHT", grow, -grow)
+        if maskPath then
+            if not pip._borderMask then pip._borderMask = plate:CreateMaskTexture() end
+            local bm = pip._borderMask
+            bm:SetTexture(maskPath, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            bm:ClearAllPoints()
+            bm:SetAllPoints(box)
+            bm:Show()
+            pcall(box.RemoveMaskTexture, box, bm); box:AddMaskTexture(bm)
+        elseif pip._borderMask then
+            pcall(box.RemoveMaskTexture, box, pip._borderMask)
+            pip._borderMask:Hide()
+        end
         box:Show()
-    else
-        if pip._border then pip._border:Hide() end
-        if pip._borderBox then pip._borderBox:Hide() end
+        pip._bdShape, pip._bdSize, pip._bdR, pip._bdG, pip._bdB, pip._bdA = shape, bSize, bc.r, bc.g, bc.b, a
+    elseif pip._borderBox then
+        pip._borderBox:Hide()
     end
 end
 
--- Hide a pip's shape decorations (textured border + solid border box).
+-- Hide a pip's shape decorations (the solid border box).
 function ns.HidePipDecor(pip)
-    if pip._border then pip._border:Hide() end
     if pip._borderBox then pip._borderBox:Hide() end
 end
 
@@ -1051,7 +1062,7 @@ local function UpdateClassPowerOnPlate(plate)
             -- never enable a shape pay nothing; a pip that ever had a mask/border keeps those
             -- fields so it still routes through ApplyPipShape to clean up when reverted.
             if cpShape ~= "rectangle" or cpBorderOn
-               or pip._shapeMask or pip._border or pip._borderBox then
+               or pip._shapeMask or pip._borderBox then
                 ns.ApplyPipShape(plate, pip, cpShape, cpBorderOn, cpBorderCol, borderPx)
             end
 
@@ -1066,7 +1077,13 @@ local function UpdateClassPowerOnPlate(plate)
                 sb:ClearAllPoints()
                 sb:SetAllPoints(pip)
                 sb:SetMinMaxValues(i - 1, i)
-                sb:SetValue(cur)
+                -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: soul fragment pips
+                -- stay empty. Once tagged, drop this branch.
+                if IS_122 and classPowerType == "SOUL_FRAGMENTS_VENGEANCE" then
+                    sb:SetValue(i - 1)
+                else
+                    sb:SetValue(cur)
+                end
                 sb:SetStatusBarColor(cpColor[1], cpColor[2], cpColor[3], 1)
                 sb:Show()
                 pip:SetTexture(ns.CP_SHAPE.WHITE)

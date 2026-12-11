@@ -715,7 +715,7 @@ do
     end
     -- The unit's level difficulty color, r, g, b; nil while its level cannot be read.
     function ns.NP_UnitLevelColor(unit)
-        local lvl = UnitEffectiveLevel(unit)
+        local lvl = EllesmereUI.UnitShownLevel(unit)
         if type(lvl) ~= "number" or (issecretvalue and issecretvalue(lvl)) then return nil end
         return LevelRGB(unit, lvl)
     end
@@ -725,7 +725,7 @@ do
     -- "??"); "diffAll" does too and ranks friendly units as well (the friendly player
     -- plates' Color Level by Difficulty); any other value returns it plain.
     function ns.GetUnitLevelText(unit, color)
-        local lvl = UnitEffectiveLevel(unit)
+        local lvl = EllesmereUI.UnitShownLevel(unit)
         if type(lvl) ~= "number" or (issecretvalue and issecretvalue(lvl)) then
             return "??"
         end
@@ -923,19 +923,19 @@ do
     local P = {
         ["hp"] = function(u)
             if UnitIsDeadOrGhost(u) then return EllesmereUI.L("DEAD") end
-            return sf("%d", UnitHealth(u) or 0)
+            return EllesmereUI.FormatFullValue(UnitHealth(u) or 0)
         end,
         ["hp:abr"] = function(u)
             if UnitIsDeadOrGhost(u) then return EllesmereUI.L("DEAD") end
             return ns.AbbreviateValue(UnitHealth(u) or 0, "health")
         end,
-        ["hp:max"] = function(u) return sf("%d", UnitHealthMax(u) or 0) end,
+        ["hp:max"] = function(u) return EllesmereUI.FormatFullValue(UnitHealthMax(u) or 0) end,
         ["hp:max:abr"] = function(u) return ns.AbbreviateValue(UnitHealthMax(u) or 0, "maxHealth") end,
         ["hp:pct"] = function(u)
             if UnitIsDeadOrGhost(u) then return "0" end
             return sf("%d", UnitHealthPercent(u, true, CurveConstants.ScaleTo100) or 0)
         end,
-        ["absorb"] = function(u) return C_StringUtil.TruncateWhenZero(UnitGetTotalAbsorbs(u) or 0) end,
+        ["absorb"] = function(u) return EllesmereUI.FormatFullAmount(UnitGetTotalAbsorbs(u) or 0) end,
         ["absorb:abr"] = function(u)
             local v = UnitGetTotalAbsorbs(u) or 0
             if IsZeroValue(v) then return "" end
@@ -1743,9 +1743,9 @@ function ns.ApplyCastIconBorder(plate)
 end
 local function GetBorderColor()
     -- Classic WoW UI: the plate's edge is always black.
-    if ns.NP_Classic() then return 0, 0, 0 end
+    if ns.NP_Classic() then return 0, 0, 0, 1 end
     local c = (p and p.borderColor) or defaults.borderColor
-    return c.r, c.g, c.b
+    return c.r, c.g, c.b, c.a or 1
 end
 ns.GetBorderColor = GetBorderColor
 -- The base border color of a plate (custom: the Custom border's, else the
@@ -1765,7 +1765,11 @@ function ns.NP_BaseBorderColor(plate, custom)
         local _, tok = UnitClass(unit)
         if not issecretvalue(tok) and tok then
             local c = EllesmereUI.GetClassColor(tok)
-            if c then return c.r, c.g, c.b end
+            if c then
+                -- The Basic border's alpha carries over (the Custom one's callers read their own).
+                local _, _, _, a = GetBorderColor()
+                return c.r, c.g, c.b, a
+            end
         end
     end
     if custom then
@@ -1782,9 +1786,9 @@ function ns.NP_BorderSize()
 end
 -- Cast bar border color: black under Classic WoW UI, else the profile's.
 function ns.NP_CastBorderColor()
-    if ns.NP_Classic() then return 0, 0, 0 end
+    if ns.NP_Classic() then return 0, 0, 0, 1 end
     local c = (p and p.castBorderColor) or defaults.castBorderColor
-    return c.r, c.g, c.b
+    return c.r, c.g, c.b, c.a or 1
 end
 -- "Wrap Border Around Castbar". The cast-visibility hook reads this on every
 -- cast show/hide, so it must stay a trivial table lookup.

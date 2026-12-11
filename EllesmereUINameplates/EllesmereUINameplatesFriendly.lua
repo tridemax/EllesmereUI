@@ -1939,6 +1939,51 @@ function ns.RemoveFriendlyNPCOverlayForUnit(unit, nameplate)
     RestoreBlizzardUF(unit, nameplate)
 end
 
+-- Name-only player plate setup, run on the plate's add and again at duel end.
+local function SetupNameOnlyPlayer(nameplate, unit)
+    if nameplate and nameplate.UnitFrame and nameplate.UnitFrame.name then
+        -- Name-only player plates render ONLY the name, but Blizzard's
+        -- CompactUnitFrame keeps its full ~47-event surface live behind
+        -- every one of them (incl. UNIT_AURA and UPDATE_MOUSEOVER_UNIT).
+        -- Kill it; keep the name channel plus the soft-target trio. Self-
+        -- healing: the driver's secure SetUnit re-registers everything on
+        -- the plate's next occupant, and the name-only mode toggle writes
+        -- nameplate CVars, which trigger the driver's own full re-setup.
+        local uf = nameplate.UnitFrame
+        if not uf:IsForbidden() then
+            uf:UnregisterAllEvents()
+            uf:RegisterUnitEvent("UNIT_NAME_UPDATE", unit)
+            uf:RegisterUnitEvent("UNIT_FACTION", unit)
+            uf:RegisterUnitEvent("UNIT_FLAGS", unit)
+            uf:RegisterEvent("PLAYER_TARGET_CHANGED")
+            uf:RegisterEvent("PLAYER_SOFT_FRIEND_CHANGED")
+            uf:RegisterEvent("PLAYER_SOFT_ENEMY_CHANGED")
+            -- Blizzard's RaidTargetFrame is the marker display on this path and
+            -- its OnUnitSet drives it from this event alone; without it the marker
+            -- froze until the plate was re-acquired.
+            uf:RegisterEvent("RAID_TARGET_UPDATE")
+        end
+        EnsureNameUnconstrained(nameplate.UnitFrame.name)
+        -- Subtitle Text (inline title + guild line), the Name Format, a
+        -- level, brackets, Name Color's Custom color and the target
+        -- highlights, all composed onto this same FontString.
+        if NeedsNameOnlyTextUpdate(unit) then
+            AttachNameOnlyText(nameplate.UnitFrame.name, unit)
+        end
+    end
+    ns.NP_SyncNameOnlyMarker(nameplate, unit)
+end
+-- Duel end: the plate stays, so redo the name-only setup a re-add would run.
+function ns.NP_RestoreNameOnlyPlayer(nameplate, unit)
+    if not (IsNameOnlyMode() and UnitIsPlayer(unit)) then
+        ns.NP_SyncNameOnlyMarker(nameplate, unit)
+        return
+    end
+    local fs = nameplate.UnitFrame and nameplate.UnitFrame.name
+    if fs then nameFSText[fs] = nil end
+    SetupNameOnlyPlayer(nameplate, unit)
+end
+
 -------------------------------------------------------------------------------
 --  NamePlateDriverFrame hooks -- suppress Blizzard UFs at the earliest moment
 --  These fire synchronously inside Blizzard's nameplate creation, BEFORE
@@ -1996,37 +2041,7 @@ hooksecurefunc(NamePlateDriverFrame, "OnNamePlateAdded", function(_, unit)
     -- Name-only mode (players): remove Blizzard's width constraint on the
     -- name FontString so long names are never truncated with "...".
     if IsNameOnlyMode() and UnitIsPlayer(unit) then
-        if nameplate and nameplate.UnitFrame and nameplate.UnitFrame.name then
-            -- Name-only player plates render ONLY the name, but Blizzard's
-            -- CompactUnitFrame keeps its full ~47-event surface live behind
-            -- every one of them (incl. UNIT_AURA and UPDATE_MOUSEOVER_UNIT).
-            -- Kill it; keep the name channel plus the soft-target trio. Self-
-            -- healing: the driver's secure SetUnit re-registers everything on
-            -- the plate's next occupant, and the name-only mode toggle writes
-            -- nameplate CVars, which trigger the driver's own full re-setup.
-            local uf = nameplate.UnitFrame
-            if not uf:IsForbidden() then
-                uf:UnregisterAllEvents()
-                uf:RegisterUnitEvent("UNIT_NAME_UPDATE", unit)
-                uf:RegisterUnitEvent("UNIT_FACTION", unit)
-                uf:RegisterUnitEvent("UNIT_FLAGS", unit)
-                uf:RegisterEvent("PLAYER_TARGET_CHANGED")
-                uf:RegisterEvent("PLAYER_SOFT_FRIEND_CHANGED")
-                uf:RegisterEvent("PLAYER_SOFT_ENEMY_CHANGED")
-                -- Blizzard's RaidTargetFrame is the marker display on this path and
-                -- its OnUnitSet drives it from this event alone; without it the marker
-                -- froze until the plate was re-acquired.
-                uf:RegisterEvent("RAID_TARGET_UPDATE")
-            end
-            EnsureNameUnconstrained(nameplate.UnitFrame.name)
-            -- Subtitle Text (inline title + guild line), the Name Format, a
-            -- level, brackets, Name Color's Custom color and the target
-            -- highlights, all composed onto this same FontString.
-            if NeedsNameOnlyTextUpdate(unit) then
-                AttachNameOnlyText(nameplate.UnitFrame.name, unit)
-            end
-        end
-        ns.NP_SyncNameOnlyMarker(nameplate, unit)
+        SetupNameOnlyPlayer(nameplate, unit)
     end
 end)
 
@@ -2085,10 +2100,10 @@ local friendlyFrameCache = CreateFramePool("Frame", UIParent, nil, nil, false, f
     -- renders above the mouseover highlight (OVERLAY sublevel 6) and the health fill.
     local PP = EllesmereUI and EllesmereUI.PP
     if PP and PP.CreateBorder then
-        local cr, cg, cb = ns.GetBorderColor()
+        local cr, cg, cb, ca = ns.GetBorderColor()
         -- The classic plate's fixed 1px edge, else the friendly profile's own size.
         local sz = ns.NP_Classic() and 1 or ((FP() and FP().borderSize) or ns.defaults.borderSize)
-        PP.CreateBorder(plate.health, cr, cg, cb, 1, sz, "OVERLAY", 7, true)  -- scaleGuard: NP frame
+        PP.CreateBorder(plate.health, cr, cg, cb, ca, sz, "OVERLAY", 7, true)  -- scaleGuard: NP frame
         if not ns.IsBorderEnabled() or ns.NP_Classic() then PP.HideBorder(plate.health) end
     end
 
@@ -2125,8 +2140,8 @@ local friendlyFrameCache = CreateFramePool("Frame", UIParent, nil, nil, false, f
             ns.ApplyCustomBorderColor(plate)
         else
             -- The Basic border's color, or the unit's class color under Class Colored.
-            local cr, cg, cb = ns.NP_BaseBorderColor(plate)
-            ns.NP_BasicBorderColor(plate, cr, cg, cb, 1)
+            local cr, cg, cb, ca = ns.NP_BaseBorderColor(plate)
+            ns.NP_BasicBorderColor(plate, cr, cg, cb, ca)
         end
     end
 

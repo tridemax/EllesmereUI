@@ -26,6 +26,10 @@ local ProcessPresetCooldowns = I.ProcessPresetCooldowns
 local CollectAndReanchor, UpdateCustomBuffBars = I.CollectAndReanchor, I.UpdateCustomBuffBars
 local QueueViewerAnchor, RestoreViewerAnchors = I.QueueViewerAnchor, I.RestoreViewerAnchors
 local VisibleBuffSlot = I.VisibleBuffSlot
+-- 12.2 ACCESS [CooldownViewer items]: the acquire hook and the buff ticker leave
+-- an item that refuses our calls as Blizzard draws it (ns.CdmSkip, which owes
+-- the lift's refresh).
+local IS_122 = EllesmereUI.IS_122 == true
 
 local reanchorDirty = false
 local reanchorFrame = nil
@@ -281,6 +285,12 @@ function ns.SetupViewerHooks()
                         -- Blizzard already hid the expired icon: one reanchor this frame, after
                         -- Blizzard's call returns, swaps in its placeholder before the draw.
                         local fcAS = _ecmeFC[itemFrame]
+                        -- 12.2 ACCESS [CooldownViewer items]: a Tracked Buffs item's
+                        -- routing is on its own-drawn twin (EUI_CDM_OwnDrawn.lua).
+                        if EllesmereUI.IS_122 == true and ns.OdTwinOf then
+                            local twAS = ns.OdTwinOf(itemFrame)
+                            if twAS then fcAS = _ecmeFC[twAS] end
+                        end
                         if fcAS and fcAS.barKey and not itemFrame:IsActive() then
                             if not _inactiveReanchorFrame then
                                 _inactiveReanchorFrame = ns.TakeShell()
@@ -349,7 +359,8 @@ function ns.SetupViewerHooks()
                     -- icons invisible with nothing to restore them. The SetPoint hook
                     -- already handles repositioning for these viewers.
                     if not isBuff then return end
-                    if itemFrame then
+                    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+                    if itemFrame and (not IS_122 or not ns.CdmSkip(itemFrame)) then
                         -- Only blank frames we haven't seen before. During
                         -- pool churn (e.g. Lightsmith Holy Armaments transform
                         -- every tick), Blizzard releases and re-acquires ALL
@@ -545,7 +556,8 @@ function ns.SetupViewerHooks()
                     if icons then
                         for fi = 1, #icons do
                             local frame = icons[fi]
-                            if frame and frame:IsShown() then
+                            -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+                            if frame and (not IS_122 or not ns.CdmSkip(frame)) and frame:IsShown() then
                                 local fc = _ecmeFC[frame]
                                 local sid = fc and fc.resolvedSid
                                 local fd = hookFrameData[frame]
@@ -897,7 +909,10 @@ function ns.SetupViewerHooks()
                                 if talentBuffs.visibleSlots[frame] ~= slot then slotsChanged = true end
                             end
                             local active = HasViewerAura(frame)
-                            if not active and isBuffViewer and frame:IsShown()
+                            -- 12.2 ACCESS [CooldownViewer items]: a refusing buff
+                            -- item counts by its aura fields alone (no IsShown read).
+                            if not active and isBuffViewer
+                               and (not IS_122 or not ns.CdmSkip(frame)) and frame:IsShown()
                                and not frame._isPlaceholderFrame then
                                 active = true
                             end
@@ -1228,7 +1243,11 @@ end
 _G._ECDM_ScanSwiftmend = function()
     if not SwiftmendEnabled() then return end
     for i = 1, #_smHookedIcons do
-        _smHookedIcons[i]:SetVertexColor(1, 1, 1)
+        -- 12.2 ACCESS [CooldownViewer items]: a refusing icon texture waits for
+        -- its own hook's next pass (ns.CdmSkip).
+        if not IS_122 or not ns.CdmSkip(_smHookedIcons[i]) then
+            _smHookedIcons[i]:SetVertexColor(1, 1, 1)
+        end
     end
 end
 

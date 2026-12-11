@@ -50,7 +50,8 @@ C_Container = {
 }
 C_EquipmentSet = {GetEquipmentSetIDs = function() return {} end}
 Enum = {ItemClass = {Consumable=0, Container=1, Weapon=2, Gem=3, Armor=4, Reagent=5,
-    Tradegoods=7, ItemEnhancement=8, Recipe=9, Questitem=12, Miscellaneous=15}}
+    Tradegoods=7, ItemEnhancement=8, Recipe=9, Questitem=12, Miscellaneous=15},
+    ItemQuality = {Poor = 0}}
 EllesmereUI = {
     IS_FOREVER = true, _bagsDB = {profile = profile}, Lite = {IsDBReady = function() return true end},
     L = function(s) return s end,
@@ -69,13 +70,22 @@ EllesmereUI = {
         if create and not c[field] then c[field] = {} end
         return c[field]
     end,
+    -- Every character's entry, and dropping one field of one (per-character categories)
+    Chars = function() return EllesmereUIDB.chars or {} end,
+    ForgetCharField = function(key, field)
+        local c = EllesmereUIDB.chars and EllesmereUIDB.chars[key]
+        if c then c[field] = nil end
+    end,
 }
 local function SavedMarks() return EllesmereUI.CharData('bagSellOnce') end
 EllesmereUIDB = {}
+local protected = {}
 ns = {
     SpecialBags = function() return special end,
     PinnedItems = function() return pins end,
     IsItemPinned = function(p, _, id) return p[id] end,
+    -- Protected Items (EllesmereUIBags_Protect.lua): never junk, never sold
+    IsItemProtected = function(id) return protected[id] == true end,
 }
 assert(loadfile('EllesmereUIBags/EllesmereUIBags_Categories.lua'))('Bags', ns)
 local CM = EUI_CategoryManager
@@ -84,9 +94,9 @@ Put(0, 2, 100, 'item-B')
 Check(not CM:IsSellOnce(100, 0, 1) and SavedMarks() == nil, 'Reads must not create saved marks')
 Check(CM:ToggleSellOnce(0, 1), 'Mark an item')
 Check(CM:IsSellOnce(100, 0, 1) and not CM:IsSellOnce(100, 0, 2), 'Identical copy must remain unmarked')
-Check(not CM:IsJunk(100, 2) and CM:IsJunk(100, 2, 0, 1), 'One-time mark must not become a permanent rule')
+Check(not CM:IsJunk(100, 2) and CM:IsJunk(100, 2, nil, 0, 1), 'One-time mark must not become a permanent rule')
 owner = 'Player-B'
-Check(not CM:IsJunk(100, 2, 0, 1), 'Another character must not inherit a mark')
+Check(not CM:IsJunk(100, 2, nil, 0, 1), 'Another character must not inherit a mark')
 owner = 'Player-A'
 inventory[1001], inventory[1] = inventory[1], nil
 Check(CM:IsSellOnce(100, 1, 1), 'Mark must follow a moved item')
@@ -126,7 +136,7 @@ CM:ToggleSellOnce(1, 1)
 CM:ClassifyAll(items)
 Check(CM:GetCategories()[items[1].categoryIndex]._defaultName == 'Armor', 'Unmark must restore custom assignment')
 CM:ToggleJunk(100)
-Check(CM:IsJunk(100, 2, 0, 2), 'Permanent marking still applies to every copy')
+Check(CM:IsJunk(100, 2, nil, 0, 2), 'Permanent marking still applies to every copy')
 Check(not CM:ToggleSellOnce(0, 2), 'One-time mode must not silently change a permanent rule')
 CM:ToggleJunk(100)
 Check(EllesmereUIDB.bagItemAssignments[100] == 'Armor', 'Permanent unmark restores prior assignment')
@@ -182,17 +192,18 @@ inventory[-999] = nil
 
 -- What Sell Junk would always keep back cannot be marked, but can be unmarked.
 CM.GetSetGearLookup = function() return sets end
-for _, protection in ipairs({'pinned', 'set', 'refund', 'value'}) do
+for _, protection in ipairs({'pinned', 'set', 'refund', 'value', 'protected'}) do
     local info = Put(0, 4, 103, 'blocked-' .. protection)
-    wipe(pins); wipe(sets)
+    wipe(pins); wipe(sets); wipe(protected)
     if protection == 'pinned' then pins[103] = true
+    elseif protection == 'protected' then protected[103] = true
     elseif protection == 'set' then sets[4] = true
     elseif protection == 'refund' then info.refund = 100
     else info.hasNoValue = true end
     local ok, reason = CM:ToggleSellOnce(0, 4)
     Check(not ok and type(reason) == 'string' and not CM:IsSellOnce(103, 0, 4), 'Refuse marking: ' .. protection)
 end
-wipe(pins); wipe(sets)
+wipe(pins); wipe(sets); wipe(protected)
 Put(0, 4, 103, 'pinned-later')
 CM:ToggleSellOnce(0, 4)
 pins[103] = true
@@ -212,7 +223,7 @@ function CreateFrame()
     return {SetScript=function(self, _, fn) self.handler=fn end, RegisterEvent=function() end, UnregisterAllEvents=function() end}
 end
 local selectSource = Read('EllesmereUIBags/EUI_Bags_Select.lua')
-local start = assert(selectSource:find('local function GatherJunkSlots', 1, true))
+local start = assert(selectSource:find('local function SweepJunk', 1, true))
 local finish = assert(selectSource:find('-- Profile switch:', start, true))
 assert(loadstring(selectSource:sub(start, finish - 1)))()
 local function Flush()
@@ -223,7 +234,7 @@ local function Flush()
     end
 end
 local function Reset()
-    wipe(inventory); wipe(queue); wipe(sold); wipe(sets); wipe(pins)
+    wipe(inventory); wipe(queue); wipe(sold); wipe(sets); wipe(pins); wipe(protected)
     EllesmereUIDB = {}; special = nil; combat = false; held = false; refuse = false
     EUI_Bags._junkSelling = nil; _openItemPanels.merchant = true
 end
@@ -246,7 +257,7 @@ Put(0, 2, 101, 'replacement')
 CM:AssignItem(101, CM.JUNK_KEY)
 Flush()
 Check(#sold == 1 and inventory[2].guid == 'replacement', 'Same-ID replacement must not sell, even if permanent junk')
-for _, protection in ipairs({'pinned', 'set', 'refund', 'value', 'locked', 'combat', 'cursor', 'closed', 'special'}) do
+for _, protection in ipairs({'pinned', 'set', 'refund', 'value', 'protected', 'locked', 'combat', 'cursor', 'closed', 'special'}) do
     Reset()
     local info = Put(0, 1, 100, protection)
     CM:ToggleSellOnce(0, 1)
@@ -254,6 +265,7 @@ for _, protection in ipairs({'pinned', 'set', 'refund', 'value', 'locked', 'comb
     elseif protection == 'set' then sets[1] = true
     elseif protection == 'refund' then info.refund = 100
     elseif protection == 'value' then info.hasNoValue = true
+    elseif protection == 'protected' then protected[100] = true
     elseif protection == 'locked' then info.isLocked = true
     elseif protection == 'combat' then combat = true
     elseif protection == 'cursor' then held = true
@@ -276,6 +288,14 @@ Check(next(SavedMarks()) ~= nil, 'No pruning without a sweep')
 _openItemPanels.merchant = true; refuse = true; EUI_Bags:SellJunk(); Flush()
 local left = SavedMarks()
 Check(left['carried'] and not left['sold-by-hand'], 'A sweep drops marks of items no longer carried')
+-- Auto Sell Junk with the Junk Marker off (greys): every unprotected grey, no marks
+Reset()
+Put(0, 1, 110, 'grey', 0); Put(0, 2, 111, 'grey-protected', 0); Put(0, 3, 112, 'marked')
+CM:ToggleSellOnce(0, 3)
+protected[111] = true; profile.bagShowJunkIcon = false
+EUI_Bags:SellJunk(nil, true); Flush()
+Check(#sold == 1 and sold[1] == 'grey', 'Greys sweep sells unprotected greys only')
+profile.bagShowJunkIcon = nil
 
 -- Recent Items reads the classification result, per instance, in one place
 -- (EUI_Bags.IsRecentEntry), and every Recent Items entry point goes through it.
@@ -411,7 +431,7 @@ cf.click(cf, 'LeftButton')
 Check(CM:IsJunk(100, 2) and not CM:IsSellOnce(100, 0, 1), 'Permanent mode converts the selected temporary mark')
 Check(refreshes == 0, 'Permanent marks also wait for the mode to end')
 cf.click(cf, 'LeftButton')
-Check(not CM:IsJunk(100, 2, 0, 1), 'Permanent mode removes permanent junk')
+Check(not CM:IsJunk(100, 2, nil, 0, 1), 'Permanent mode removes permanent junk')
 EUI_Bags._junkMode = 'sell'; cf.click(cf, 'RightButton')
 Check(not EUI_Bags._junkMode, 'Right-click exits selection')
 EUI.IS_FOREVER = false; entered = nil; junk.click(junk)

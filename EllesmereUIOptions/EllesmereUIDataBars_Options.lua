@@ -3214,6 +3214,17 @@ initFrame:SetScript("OnEvent", function(self)
                       getValue = function() return EllesmereUI.GetGoldLedger().IsTracking() end,
                       setValue = function(v) EllesmereUI.GetGoldLedger().SetTracking(v) end },
                 }
+                -- WoW Forever: which characters the gold tooltip lists, the ledger's account-wide
+                -- choice shared with the Bags Gold Tracking Options cog (noCapture, as above).
+                if EllesmereUI.IS_FOREVER then
+                    typeRows[#typeRows + 1] = { type = "dropdown", text = "Factions", noCapture = true,
+                        values = { faction = "My Faction", all = "All Factions" },
+                        order = { "faction", "all" },
+                        disabled = function() return not EllesmereUI.GetGoldLedger().IsTracking() end,
+                        disabledTooltip = "Gold Tracking and History",
+                        getValue = function() return EllesmereUI.GetGoldLedger().FactionMode() end,
+                        setValue = function(v) EllesmereUI.GetGoldLedger().SetFactionMode(v) end }
+                end
                 -- Force English Units: only where the effective locale actually
                 -- has its own abbreviation algorithm (currently the CJK wan/yi
                 -- grouping tables in EllesmereUI_NumberFormat.lua); every other
@@ -3617,6 +3628,19 @@ initFrame:SetScript("OnEvent", function(self)
                         EllesmereUI:RefreshPage(true)
                     end }
                 if b.type ~= "micromenu" then typeRows[#typeRows + 1] = iconStyleCfg end
+            end
+            -- Travel, last so the block's own rows keep their pairs: Prioritize Favorite Hearthstones, the
+            -- parent's account-wide switch (EllesmereUI.FavoriteHearthPool; also the Minimap's M+ Portals cog
+            -- on retail, the only control on WoW Forever). noCapture: Spec Overrides never capture an account
+            -- setting. Every random pick reads it live, so nothing is applied.
+            if b.type == "travel" then
+                typeRows[#typeRows + 1] = { type = "toggle", text = "Prioritize Favorite Hearthstones", noCapture = true,
+                    tooltip = "Random hearthstone picks use your Toy Box favorites.",
+                    getValue = function() return EllesmereUIDB and EllesmereUIDB.prioritizeFavoriteHearthstones or false end,
+                    setValue = function(v)
+                        if not EllesmereUIDB then return end
+                        EllesmereUIDB.prioritizeFavoriteHearthstones = v or nil
+                    end }
             end
             for k = 1, #typeRows, 2 do
                 local rightCfg = typeRows[k + 1]

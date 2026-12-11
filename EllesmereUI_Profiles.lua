@@ -1853,7 +1853,8 @@ local STYLE_FLAGS = {
       forever = "useForeverStyle", foreverActive = "MinimapForever", extra = "MinimapFvBorderChanged" },
     { folder = "EllesmereUIDamageMeters",    key = "useBlizzardStyle",     classic = "useClassicStyle",     sub = "dm",      active = "DMStyle",
       forever = "useForeverStyle", foreverActive = "DMForever", extra = "DMFvBorderChanged" },
-    { folder = "EllesmereUIQuestTracker",    key = "useBlizzardStyle",     classic = "useClassicStyle",     sub = "questTracker", active = "QT_Style" },
+    { folder = "EllesmereUIQuestTracker",    key = "useBlizzardStyle",     classic = "useClassicStyle",     sub = "questTracker", active = "QT_Style",
+      extra = "QT_CustomChanged" },
     { folder = "EllesmereUIFriends",         key = "useBlizzardStyle",     classic = "useClassicStyle",     sub = "friends", active = "FR_Style" },
     { folder = "EllesmereUIChat",            key = "useBlizzardStyle",     classic = "useClassicStyle",     sub = "chat",    active = "ChatStyle",
       forever = "useForeverStyle", foreverActive = "ChatForeverFlag", extra = "ChatFvBorderChanged" },
@@ -2296,10 +2297,10 @@ do
         "reskinMerchant", "reskinAuctionHouse", "reskinMacros",
         "reskinSettings", "reskinAddonList", "reskinCraftOrders",
         "reskinTrainer", "reskinStable", "reskinKeyring", "reskinShardTransfer", "reskinGossip", "reskinQuest", "reskinInspectRecipe",
-        "gossipQuestTextScale", "questBlizzardStyling",
+        "gossipQuestTextScale", "questBlizzardStyling", "mapQuestLogBlizzardStyling",
         "reskinDelves", "reskinSocialUI",
         "reskinQueueStatus", "reskinDelvePicker", "reskinPlayerChoice",
-        "reskinTrade", "reskinFlagCarriers", "reskinItemText",
+        "reskinTrade", "reskinFlagCarriers", "reskinItemText", "reskinFlightMap",
         -- The per-look window slots ride with the enables they describe.
         "windowSkinStyleSlots",
         "blizzWindowSkinStyles", "blizzWindowModernDefault", "blizzWindowBackground",
@@ -2664,6 +2665,7 @@ local FULL_EXPORT_EXCLUDED = {
     goldLedger            = true, -- warband gold and the tracking switch
     groupFinderApps       = true, -- Group Finder application counts (account, session)
     mailAltFriends        = true, -- Mail card Alt List: friends' characters seen
+    communityHidden       = true, -- Friends Online tooltip: communities unticked, by this account's club ids
     kickMarkers           = true, -- Kick Tracker: the group's announced markers of one instance
     loadoutManager        = true, -- Loadout Manager's General settings (its loadouts are in the character roster, never exported)
     dataBarsGold          = true, -- legacy gold keys: on disk until Bags or
@@ -2697,6 +2699,10 @@ local FULL_EXPORT_EXCLUDED = {
     gfxBackup             = true, -- Optimize My FPS and Graphics' Restore values
     debugAddOns           = true, -- Debug Mode: the addons it turned off, per character
     debugErrors           = true, -- and the Lua errors it saved
+    cdmCensus             = true, -- three retired 12.2 development tools whose records settings saved by a
+    cdmOwnDrawn           = true, -- a retired 12.2 test switch that settings saved by a test build may still hold
+    cdmTotemProbe         = true, -- development build may still hold (the census and two probes)
+    cdmBuffProbe          = true,
     profileBackups        = true, -- Backups (Profiles page): the player's own, and each holds a full export
     profileBackupsEnabled = true, -- and its settings (Global Settings > General) and daily stamp
     profileBackupsKeep    = true,
@@ -2715,8 +2721,11 @@ local FULL_EXPORT_EXCLUDED = {
     setupWizardPreview    = true,
     setupWizardNewProfile = true, -- a new profile's wizard run, asked for before a reload
     chatClassColorWas     = true, -- the game's chatClassColorOverride before Chat's Name of Chatter hold
+    lootSparklesWas       = true, -- the game's loot sparkle CVar before Quest Item Sparkles' hold
     -- Opened inline cogs: their notification dots stay for the importer
     cogSeen               = true,
+    -- The Quest Tracker's dev switch (/eqt dev) is this account's alone
+    questTrackerDev       = true,
     -- Appearance opened once: the sidebar's NEW badge stays for the importer
     appearanceNewSeen     = true,
     -- Where the player dragged Click to Edit Anything's banner (this screen's)
@@ -2954,6 +2963,19 @@ function EllesmereUI.ImportFullAccountData(payload)
     EllesmereUIDB.setupWizardPending = nil
     EllesmereUI._firstInstallPending = nil
     if EllesmereUI._SetupWizard then EllesmereUI._SetupWizard.Settle() end
+    -- Bags: the string's assignments come with its per-character switches; the
+    -- recipient's per-character gear (never in a string or backup) stays only
+    -- for the categories switched now
+    if data.bagItemAssignments ~= nil and data.bagCategoriesPerCharacter == nil then EllesmereUIDB.bagCategoriesPerCharacter = nil end
+    if data.bagItemAssignments ~= nil or data.bagCategoriesPerCharacter ~= nil then
+        local set = EllesmereUIDB.bagCategoriesPerCharacter
+        for key, own in pairs(EllesmereUI.CharFieldMap("bagItemAssign")) do
+            for itemID, cat in pairs(own) do
+                if not (type(set) == "table" and set[cat]) then own[itemID] = nil end
+            end
+            if next(own) == nil then EllesmereUI.ForgetCharField(key, "bagItemAssign") end
+        end
+    end
     -- Match extras ride with their links: a string that carries links but no
     -- extras installs none, never the recipient's leftovers on its links.
     if data.unlockWidthMatch ~= nil and data.unlockWidthMatchExtra == nil then

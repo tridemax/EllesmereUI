@@ -850,11 +850,6 @@ initFrame:SetScript("OnEvent", function(self)
         -- each entry on the key it has always used. It stays active with the
         -- reskin off because Detailed Tooltips (the UberTooltips CVar) works with
         -- the default Blizzard tooltip too; the reskin-driven entries lock instead.
-        -- The Bags module's item counts (Bags is not loaded: nil).
-        local function BagOffline()
-            local bags = EllesmereUI._ModuleNS["EllesmereUIBags"]
-            return bags and bags.Offline
-        end
         local lockTip = EllesmereUI.DisabledTooltip("Reskin Tooltip")
         local ttExtraItems = {
             { key="tooltipPlayerTitles", label="Player Titles", lockedFn=ttReskinOff, lockedTooltip=lockTip },
@@ -871,22 +866,11 @@ initFrame:SetScript("OnEvent", function(self)
             { key="tooltipCompactLevel", label="Compact Level Line", lockedFn=ttReskinOff, lockedTooltip=lockTip,
               tooltip="Shows just level and race, like \"90 Tauren\"." },
             { key="tooltipAFKTag", label="Away Tag", lockedFn=ttReskinOff, lockedTooltip=lockTip },
-            -- Item Counts: how many of the item each character holds, read from
-            -- the inventories the Bags module saves. The switch is that module's
-            -- account-wide one (EllesmereUIDB.bagTooltipCounts, set through its
-            -- own setter, which arms the saving and the tooltip lines), so it is
-            -- locked while Bags is not loaded; it works with the reskin off.
-            { key="bagTooltipCounts", label="Item Counts", lockedFn=function() return BagOffline() == nil end,
-              lockedTooltip=EllesmereUI.DisabledTooltip("Bags"),
-              tooltip=EllesmereUI.IS_FOREVER
-                  and "Lists how many of an item each of your characters has."
-                  or "Lists how many of an item your characters and warband bank have." },
             { key="uber", label="Detailed Tooltips" },
         }
         -- Global search sees row labels and tooltips only, so this row's entry,
         -- registered before the row (the index keeps the first one), carries the
-        -- checklist's names as search text, with the name Item Counts had on the
-        -- Bags page; it is never shown.
+        -- checklist's names as search text; it is never shown.
         if EllesmereUI._RegisterSearchEntry then
             local words = {}
             local function Word(s)
@@ -895,7 +879,6 @@ initFrame:SetScript("OnEvent", function(self)
                 if loc ~= s then words[#words + 1] = loc end
             end
             for i = 1, #ttExtraItems do Word(ttExtraItems[i].label) end
-            Word("Tooltip Item Counts")
             local label = "Tooltip Extras"
             local labelLoc = EllesmereUI.L(label)
             EllesmereUI._RegisterSearchEntry(label, labelLoc ~= label and labelLoc or nil,
@@ -937,10 +920,6 @@ initFrame:SetScript("OnEvent", function(self)
                 lrgn, 170, lrgn:GetFrameLevel() + 2, ttExtraItems,
                 function(k)
                     if k == "uber" then return GetCVar("UberTooltips") == "1" end
-                    if k == "bagTooltipCounts" then
-                        local offline = BagOffline()
-                        return offline and offline.CountsEnabled() or false
-                    end
                     local v = EllesmereUIDB and EllesmereUIDB[k]
                     if v == nil then return EXTRA_DEFAULTS[k] end
                     return v and true or false
@@ -952,9 +931,6 @@ initFrame:SetScript("OnEvent", function(self)
                         EllesmereUIDB.uberTooltipsManual = true
                         EllesmereUIDB.uberTooltips = v
                         EllesmereUI.SetCVar("UberTooltips", v and "1" or "0", "EllesmereUIBlizzardSkin")
-                    elseif k == "bagTooltipCounts" then
-                        local offline = BagOffline()
-                        if offline then offline.Set(k, v) end
                     else
                         EllesmereUIDB[k] = v
                         TooltipPreviewRepaint()
@@ -3067,6 +3043,35 @@ initFrame:SetScript("OnEvent", function(self)
             end }
     end
 
+    -- Map & Quest Log card (WoW Forever): Blizzard Quest Log Styling
+    -- (mapQuestLogBlizzardStyling, off unless true; owner 2026-12-04: the quest
+    -- log's look from before 10.0, as the Quest card's Blizzard Quest Styling).
+    -- The map pack reads it once per session (MapQuestLogModern), so a change
+    -- reloads. Greyed while the EUI Quest Tracker is not the one in use: the
+    -- quest log takes the pre-10.0 look then anyway.
+    local function BuildMapQuestLogContent(parent, y)
+        local W = EllesmereUI.Widgets
+        local function CardOff() return EllesmereUI.GetBlizzWindowStyle("worldmap") == "off" end
+        local function TrackerOff()
+            local qt = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS.EllesmereUIQuestTracker
+            return not (qt and type(qt.UseCustomTracker) == "function" and qt.UseCustomTracker() == true)
+        end
+        local _, h = W:DualRow(parent, y,
+            { type="toggle", text="Blizzard Quest Log Styling",
+              tooltip="Uses the quest log's look from before 10.0.",
+              undoReload=true,
+              disabled=function() return CardOff() or TrackerOff() end,
+              disabledTooltip=function() return CardOff() and "Map & Quest Log" or "Enable EUI Quest Tracker" end,
+              getValue=function() return EllesmereUIDB and EllesmereUIDB.mapQuestLogBlizzardStyling == true end,
+              setValue=function(v)
+                  if not EllesmereUIDB then EllesmereUIDB = {} end
+                  if v then EllesmereUIDB.mapQuestLogBlizzardStyling = true else EllesmereUIDB.mapQuestLogBlizzardStyling = nil end
+                  WSReloadPopup("Changing Blizzard Quest Log Styling requires a UI reload.")
+              end },
+            EllesmereUI.BlankRowCfg())
+        return y - h
+    end
+
     ---------------------------------------------------------------------------
     --  Mail card, ALT LIST section: the Alt List beside Send Mail
     --  (EllesmereUIBlizzardSkin_MailAlts.lua, ns.MailAlts), whatever the card's
@@ -3365,6 +3370,8 @@ initFrame:SetScript("OnEvent", function(self)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
                 EllesmereUIDB.reskinWorldMap = v
             end,
+            buildContent = EllesmereUI.IS_FOREVER and BuildMapQuestLogContent or nil,
+            searchText = EllesmereUI.IS_FOREVER and { "Blizzard Quest Log Styling" } or nil,
         },
         {
             key   = "guild",
@@ -3694,6 +3701,16 @@ initFrame:SetScript("OnEvent", function(self)
             setEnabled = function(v)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
                 EllesmereUIDB.reskinItemText = v
+            end,
+        },
+        {
+            key   = "flightmap",
+            title = "Flight Map",
+            desc  = "The flight master's map: its frame, title and close button. The map and its flight paths stay untouched.",
+            reloadMsg = "Changing the Flight Map reskin requires a UI reload to fully swap between Blizzard and Ellesmere styles.",
+            setEnabled = function(v)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                EllesmereUIDB.reskinFlightMap = v
             end,
         },
         {
@@ -4687,8 +4704,19 @@ initFrame:SetScript("OnEvent", function(self)
             -- Above 0 the skins' checkboxes and page arrows round too, at a
             -- radius of their own (the window engine's Rounded controls);
             -- the skins' buttons always round, whatever this reads.
+            -- Locked on a style that cannot round (Pixels, Pixels Textured),
+            -- as every other Corner Radius on this page: the windows stay
+            -- square there. The saved radius still rounds the checkboxes and
+            -- page arrows and WoW Forever's Quest Details window (owner pick
+            -- 2026-12-10: left as they are).
             { type = "slider", text = "Corner Radius",
               tooltip = "Some windows, like the character sheet, stay square.",
+              disabled = function()
+                  local style = db.blizzWinBorderTexture
+                  return style ~= nil and style ~= "" and style ~= "default" and not EllesmereUI.RoundedStyleOK(style)
+              end,
+              disabledTooltip = "This option requires the EllesmereUI, Solid, Glow or Shadow border style.",
+              rawTooltip = true,
               min = 0, max = EllesmereUI.ROUNDED_MAX_RADIUS, step = 1,
               getValue = function() return tonumber(WSLook("blizzWinCornerRadius")) or 0 end,
               setValue = function(v)
@@ -5619,11 +5647,6 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.tooltipGuildmateColor = nil
                 EllesmereUIDB.tooltipCompactLevel = nil
                 EllesmereUIDB.tooltipAFKTag = nil
-                -- Tooltip Extras' Item Counts: the Bags module's account-wide switch.
-                -- Cleared here with its row, but never exported with the tooltip
-                -- settings: turning it on makes Bags save inventories, which a
-                -- shared profile must not switch on for another account.
-                EllesmereUIDB.bagTooltipCounts = nil
                 EllesmereUIDB.tooltipShowBuffs = nil
                 EllesmereUIDB.tooltipBuffPosition = nil
                 EllesmereUIDB.tooltipBuffSize = nil
@@ -5716,9 +5739,11 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.reskinShardTransfer = nil
                 EllesmereUIDB.reskinGossip = nil
                 EllesmereUIDB.reskinItemText = nil
+                EllesmereUIDB.reskinFlightMap = nil
                 EllesmereUIDB.reskinQuest = nil
                 EllesmereUIDB.gossipQuestTextScale = nil
                 EllesmereUIDB.questBlizzardStyling = nil
+                EllesmereUIDB.mapQuestLogBlizzardStyling = nil
                 EllesmereUIDB.reskinInspectRecipe = nil
                 EllesmereUIDB.reskinDelves = nil
                 EllesmereUIDB.reskinSocialUI = nil
