@@ -9,7 +9,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Forever hides health and, in combat, every aura, so HoTs are tracked from
 --  the player's own casts: the live description gives the amount (healing
 --  bonus included) and duration, kept as a tick schedule. The recipient is
---  the unit SENT names (a group member or the friendly target; a target the
+--  the unit SENT names (a group member, the friendly target or focus; one the
 --  player cannot assist means auto self-cast); an unreadable name falls back
 --  to the one group unit whose auras change as the cast lands. Wild Growth
 --  heals the target's party: the party, or the named target's raid subgroup,
@@ -217,10 +217,9 @@ local function SelfUnit(raid)
     return nil
 end
 
--- The unit SENT's target name belongs to: a group member, the friendly
--- target, or the player behind a target the player cannot assist (auto
--- self-cast: a helpful spell cannot land on it). false for any other
--- readable name, nil for an unreadable one.
+-- The unit SENT names: a group member, the friendly target or focus, or the
+-- player (auto self-cast) for one the player cannot assist. false for any
+-- other readable name, nil for an unreadable one.
 local function RecipientUnit(sentName)
     if IsSecret(sentName) or type(sentName) ~= "string" or sentName == "" then return nil end
     local raid = IsInRaid()
@@ -229,19 +228,24 @@ local function RecipientUnit(sentName)
     for i = 1, n do
         if NameIs(units[i], sentName) then return units[i] end
     end
-    if UnitExists("target") and NameIs("target", sentName) then
-        local assist = UnitCanAssist("player", "target")
-        if IsSecret(assist) then return nil end
-        if not assist then return SelfUnit(raid) end
-        return "target"
+    local selfCast = false
+    for i = 1, 2 do
+        local unit = i == 1 and "target" or "focus"
+        if UnitExists(unit) and NameIs(unit, sentName) then
+            local assist = UnitCanAssist("player", unit)
+            if IsSecret(assist) then return nil end
+            if assist then return unit end
+            selfCast = true
+        end
     end
+    if selfCast then return SelfUnit(raid) end
     return false
 end
 
 -- Wild Growth's reach among the group: the whole party, or in a raid the
--- named target's subgroup; none for a target outside the group.
+-- named target's subgroup; none for a target or focus outside the group.
 local function PartyOf(sentUnit)
-    if sentUnit == "target" then return {} end
+    if sentUnit == "target" or sentUnit == "focus" then return {} end
     local raid = IsInRaid()
     local units, n = GroupUnits(raid)
     if not raid then

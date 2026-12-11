@@ -2,15 +2,16 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_UnitFrames_HotForecast.lua
 --
---  HoT Forecast on the player and target frames (WoW Forever druids and
---  priests on English clients; opt-in per unit, s.hotForecast): stripes the
+--  HoT Forecast on the player, target and focus frames (WoW Forever druids
+--  and priests on English clients; opt-in per unit, s.hotForecast): stripes the
 --  healing the player's own HoTs have yet to do (EllesmereUI_HotForecast.lua
 --  tracks them) in missing health, past the heal prediction (from the health
 --  edge while that is off; UF_AnchorHotBar). The bar shares the prediction
 --  segments' parent and masks (UF_SeatHotBar), so the same clip trims
 --  overhealing.
 --  Cost: off builds nothing and registers nothing. On, the tracker repaints a
---  frame at each of its HoT ticks, and the target frame on target changes.
+--  frame at each of its HoT ticks, and the target and focus frames when
+--  their unit changes.
 -------------------------------------------------------------------------------
 local _, ns = ...
 local HF = EllesmereUI.HotForecast
@@ -20,10 +21,11 @@ local UnitHealthMax = UnitHealthMax
 local PlainGUID, IsDead = HF.PlainGUID, HF.IsDead
 local pairs, next = pairs, next
 
-ns.UF_HOT_UNITS = { player = true, target = true }
+ns.UF_HOT_UNITS = { player = true, target = true, focus = true }
+local CHANGE_EVENTS = { target = "PLAYER_TARGET_CHANGED", focus = "PLAYER_FOCUS_CHANGED" }
 
 local active = {}                       -- [unit] = frame with the forecast on
-local eventFrame = CreateFrame("Frame")  -- PLAYER_TARGET_CHANGED while the target frame has it on
+local eventFrame = CreateFrame("Frame")  -- CHANGE_EVENTS of the frames that have it on
 
 local function BuildBar(ab)
     local bar = CreateFrame("StatusBar", nil, ab._missClip)
@@ -88,14 +90,18 @@ local function Repaint(guids)
     end
 end
 
-eventFrame:SetScript("OnEvent", function() Paint("target") end)
+eventFrame:SetScript("OnEvent", function(_, event)
+    Paint(event == "PLAYER_FOCUS_CHANGED" and "focus" or "target")
+end)
 
 local function Sync()
     HF.SetConsumer("unitframes", next(active) and Repaint or nil)
-    if active.target then
-        eventFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
-    else
-        eventFrame:UnregisterEvent("PLAYER_TARGET_CHANGED")
+    for unit, event in pairs(CHANGE_EVENTS) do
+        if active[unit] then
+            eventFrame:RegisterEvent(event)
+        else
+            eventFrame:UnregisterEvent(event)
+        end
     end
 end
 
