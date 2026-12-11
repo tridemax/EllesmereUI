@@ -1537,6 +1537,7 @@ ReloadFramesBody = function()
             UpdateAbsorbBarReverseFill(frame, settings.healthReverseFill and true or false, settings)
             ns.UF_HealPredApply(frame, unit, settings)
             if ns.UF_HotApply then ns.UF_HotApply(frame, unit, settings) end
+            if ns.UF_DotApply then ns.UF_DotApply(frame, unit, settings) end
             ns.UF_MaxHpApply(frame, unit)
             ns.UF_AbsorbGlowApply(frame, unit)
             ns.UF_ApplyPortraitBarOverlay(frame, unit, settings)

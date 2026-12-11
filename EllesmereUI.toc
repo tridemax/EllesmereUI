@@ -55,6 +55,7 @@ EllesmereUI_Panel.lua
 EllesmereUI_VisibilityRules.lua
 EllesmereUI_SharedHelpers.lua
 EllesmereUI_HotForecast.lua
+EllesmereUI_DotForecast.lua
 EllesmereUI_Popups.lua
 EllesmereUI_IconPicker.lua
 EllesmereUI_DebugMode.lua

@@ -588,10 +588,11 @@ local function BuildGeneralPage(pageName, parent, yOffset)
                     DB().showSunderArmor = v
                     if ns.NPC_ReloadAll then ns.NPC_ReloadAll() end
                   end }
-        elseif EllesmereUI.IS_FOREVER and classFile == "DRUID" and ns.DF_Supported then
+        elseif EllesmereUI.IS_FOREVER and classFile == "DRUID" and EllesmereUI.DotForecast
+            and EllesmereUI.DotForecast.Supported() then
             forecastRow = true
             classCfg = { type="toggle", text="DoT Damage Forecast",
-                  tooltip="Stripes the part of an enemy's health that your Rake, Rip and Moonfire have yet to deal. It follows your own casts and waits for the debuff to land, so a miss, dodge or parry shows nothing; a DoT removed early still shows until it would have ended.",
+                  tooltip="Stripes the part of an enemy's health that your own damage-over-time spells have yet to deal. It follows your casts and waits for the debuff to land, so a miss, dodge or parry shows nothing; a DoT removed early still shows until it would have ended.",
                   getValue=function() return DBVal("dotForecast") == true end,
                   setValue=function(v)
                     DB().dotForecast = v

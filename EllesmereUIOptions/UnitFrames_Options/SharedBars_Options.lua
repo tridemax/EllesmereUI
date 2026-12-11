@@ -4076,38 +4076,54 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
     SApplySupport(overhealRow._leftRegion, "healPredOverheal")
     SApplySupport(overhealRow._rightRegion, "healPredTexture")
 
-    -- HoT Forecast (WoW Forever druids and priests on English clients;
-    -- player and target), with its stripe color inline.
+    -- HoT and DoT Forecast toggles with inline stripe colors, for the ones
+    -- this character supports.
     do
-        local HF = EllesmereUI.HotForecast
+        local HF, DF = EllesmereUI.HotForecast, EllesmereUI.DotForecast
+        local cfgs, keys, dflts, tips = {}, {}, {}, {}
         if HF and HF.Supported() then
-            local hotRow
-            hotRow, h = W:DualRow(parent, y,
-                { type="toggle", text="HoT Forecast",
+            cfgs[#cfgs + 1] = { type="toggle", text="HoT Forecast",
                   tooltip="Stripes the healing your own heal-over-time spells have yet to do, after incoming heals. It follows your casts, so a HoT dispelled or removed early still shows until it would have ended.",
                   getValue=function() return SValSupported("hotForecast", false) == true end,
-                  setValue=function(v) SSetSupported("hotForecast", v); EllesmereUI:RefreshPage() end },
-                EllesmereUI.BlankRowCfg());  y = y - h
-            SApplySupport(hotRow._leftRegion, "hotForecast")
-            if not EllesmereUI._prebuilding then
-                local rgn = hotRow._leftRegion
-                local swatch = EllesmereUI.BuildColorSwatch(
-                    rgn, hotRow:GetFrameLevel() + 3,
-                    function()
-                        local c, d = SGetSupported("hotForecastColor") or HF.DEFAULT_COLOR, HF.DEFAULT_COLOR
-                        return c.r or d.r, c.g or d.g, c.b or d.b, c.a or d.a
-                    end,
-                    function(r, g, b, a)
-                        UNIT_DB_MAP[optState.selectedUnit]().hotForecastColor = { r=r, g=g, b=b, a=a }
-                        ReloadAndUpdate()
-                    end, true, 20)
-                swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-                rgn._lastInline = swatch
-                local function UpdateVis()
-                    swatch:SetAlpha(SValSupported("hotForecast", false) == true and 1 or 0.3)
+                  setValue=function(v) SSetSupported("hotForecast", v); EllesmereUI:RefreshPage() end }
+            keys[#cfgs], dflts[#cfgs] = "hotForecast", HF.DEFAULT_COLOR
+        end
+        if DF and DF.Supported() then
+            cfgs[#cfgs + 1] = { type="toggle", text="DoT Forecast",
+                  tooltip="Stripes the part of an enemy's health that your own damage-over-time spells have yet to deal. It follows your casts and waits for the debuff to land, so a miss, dodge or parry shows nothing; a DoT removed early still shows until it would have ended.",
+                  getValue=function() return SValSupported("dotForecast", false) == true end,
+                  setValue=function(v) SSetSupported("dotForecast", v); EllesmereUI:RefreshPage() end }
+            keys[#cfgs], dflts[#cfgs] = "dotForecast", DF.DEFAULT_COLOR
+            tips[#cfgs] = "The DoT Forecast is available for the Target and Focus frames."
+        end
+        if #cfgs > 0 then
+            local fcRow
+            fcRow, h = W:DualRow(parent, y, cfgs[1], cfgs[2] or EllesmereUI.BlankRowCfg());  y = y - h
+            for i = 1, #cfgs do
+                local key, d = keys[i], dflts[i]
+                local rgn = i == 1 and fcRow._leftRegion or fcRow._rightRegion
+                SApplySupport(rgn, key, (not EllesmereUI._prebuilding) and tips[i] or nil)
+                -- No swatch where the frame has no such forecast.
+                if not EllesmereUI._prebuilding and ctx.SVisible(key) then
+                    local colorKey = key .. "Color"
+                    local swatch = EllesmereUI.BuildColorSwatch(
+                        rgn, fcRow:GetFrameLevel() + 3,
+                        function()
+                            local c = SGetSupported(colorKey) or d
+                            return c.r or d.r, c.g or d.g, c.b or d.b, c.a or d.a
+                        end,
+                        function(r, g, b, a)
+                            UNIT_DB_MAP[optState.selectedUnit]()[colorKey] = { r=r, g=g, b=b, a=a }
+                            ReloadAndUpdate()
+                        end, true, 20)
+                    swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
+                    rgn._lastInline = swatch
+                    local function UpdateVis()
+                        swatch:SetAlpha(SValSupported(key, false) == true and 1 or 0.3)
+                    end
+                    RegisterWidgetRefresh(UpdateVis)
+                    UpdateVis()
                 end
-                RegisterWidgetRefresh(UpdateVis)
-                UpdateVis()
             end
         end
     end

@@ -913,6 +913,7 @@ function ns.UF_ApplyBlizzBarArt(frame)
         -- Heal prediction segments and the HoT Forecast bar take the shape
         -- too (Overheal 0 only).
         if hp and (hp._predMy or hp._hot) then ns.UF_HealPredMasks(hp) end
+        if hp and hp._dot then ns.UF_SeatDotBars(hp) end
     end
     local power = frame.Power
     if power then

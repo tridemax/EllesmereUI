@@ -199,12 +199,15 @@ local function GroupUnits(raid)
     return raid and RAID_UNITS or PARTY_UNITS, n
 end
 
+--- True when sentName is unit's name, nil when that name is secret.
 local function NameIs(unit, sentName)
     local full = GetUnitName(unit, true)
     if not IsSecret(full) and full == sentName then return true end
     local short = UnitName(unit)
-    return not IsSecret(short) and short == sentName
+    if IsSecret(short) then return nil end
+    return short == sentName
 end
+HF.NameIs = NameIs
 
 -- The player's own token in the group's numbering ("player" outside a raid).
 local function SelfUnit(raid)

@@ -2228,6 +2228,8 @@ initFrame:SetScript("OnEvent", function(self)
         healPredTexture      = { player=true, target=true, focus=true },
         hotForecast          = { player=true, target=true, focus=true },
         hotForecastColor     = { player=true, target=true, focus=true },
+        dotForecast          = { target=true, focus=true },
+        dotForecastColor     = { target=true, focus=true },
         absorbBarPosition     = { player=true, target=true, focus=true },
         absorbBarHeight       = { player=true, target=true, focus=true },
         absorbBarColor        = { player=true, target=true, focus=true },

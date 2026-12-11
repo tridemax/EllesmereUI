@@ -644,6 +644,10 @@ function ns.UF_AttachEngineFrame(frame, unit, polled)
     if frame.HealthPrediction and ns.UF_HotApply then
         ns.UF_HotApply(frame, unit, GetSettingsForUnit(unit))
     end
+    -- Opt-in DoT Forecast: built and tracked only when on.
+    if frame.HealthPrediction and ns.UF_DotApply then
+        ns.UF_DotApply(frame, unit, GetSettingsForUnit(unit))
+    end
     -- Opt-in Blizzard Glow Line: built and joined only when on.
     if frame.HealthPrediction then ns.UF_AbsorbGlowApply(frame, unit) end
     -- Opt-in max health reduction: built and joined only when its style is on.

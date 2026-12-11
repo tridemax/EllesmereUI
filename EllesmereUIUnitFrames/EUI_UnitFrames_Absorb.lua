@@ -378,6 +378,7 @@ local function UpdateAbsorbBarReverseFill(frame, isReversed, settingsOverride)
         end
         if ab._predOn or ab._hot then ns.UF_AnchorHealPred(ab) end
         if ab._predOn then ns.UF_HealPredLayout(ab) end
+        if ab._dot then ns.UF_SeatDotBars(ab) end
         return
     end
 
@@ -508,6 +509,7 @@ local function UpdateAbsorbBarReverseFill(frame, isReversed, settingsOverride)
     end
     if ab._predOn or ab._hot then ns.UF_AnchorHealPred(ab) end
     if ab._predOn then ns.UF_HealPredLayout(ab) end
+    if ab._dot then ns.UF_SeatDotBars(ab) end
 end
 
 -------------------------------------------------------------------------------
@@ -1671,6 +1673,10 @@ function ns.UF_SetAbsorbBarLevels(frame, barOverlay)
     if ab._maxHp then
         if ab._maxHp:GetParent() ~= parent then ab._maxHp:SetParent(parent) end
         ab._maxHp:SetFrameLevel(base + 1)
+    end
+    if ab._dot then
+        ab._dot:SetFrameLevel(base + 1)
+        ab._dotCombo:SetFrameLevel(base + 1)
     end
     if ab._glow and ab._glow.host then
         local gh = ab._glow.host

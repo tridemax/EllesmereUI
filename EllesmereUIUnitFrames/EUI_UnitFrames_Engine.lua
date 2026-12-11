@@ -111,11 +111,13 @@ local CHANNEL_EVENTS = {
 -- power change (UNIT_POWER_UPDATE is throttled), and moves only the bar value
 -- and the power text through the value flush below; the power channel keeps
 -- the full paint on its own events.
+-- dotfc = the DoT Forecast stripes: a DoT tick lands as a health change.
 local BORDER_COLOR_EVENTS = { "UNIT_FACTION", "UNIT_FLAGS", "UNIT_NAME_UPDATE", "UNIT_PORTRAIT_UPDATE", "UNIT_MODEL_CHANGED" }
 local OPTIN_EVENTS = {
     healpred = { "UNIT_HEAL_PREDICTION", "UNIT_MAXHEALTH",
                  "UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "UNIT_MAX_HEALTH_MODIFIERS_CHANGED" },
     absglow  = { "UNIT_HEALTH" },
+    dotfc    = { "UNIT_HEALTH", "UNIT_MAXHEALTH" },
     maxhp    = { "UNIT_MAX_HEALTH_MODIFIERS_CHANGED", "UNIT_MAXHEALTH" },
     powerval = { "UNIT_POWER_FREQUENT" },
     bordercolor = BORDER_COLOR_EVENTS,
