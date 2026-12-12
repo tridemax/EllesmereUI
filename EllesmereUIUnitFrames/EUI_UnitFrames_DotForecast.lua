@@ -2,10 +2,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_UnitFrames_DotForecast.lua
 --
---  DoT Forecast on the target and focus frames (opt-in, s.dotForecast):
---  stripes the tracked DoT damage back from the health edge; Rip's secret
---  part is a second bar stacked past the first. The bar-bounds mask trims
---  stripes longer than current health, so no math touches secret health.
+--  DoT Forecast on the target, focus, target of target and focus target
+--  frames (opt-in, s.dotForecast): stripes the tracked DoT damage back from
+--  the health edge; Rip's secret part is a second bar stacked past the first.
+--  The bar-bounds mask trims stripes longer than current health, so no math
+--  touches secret health.
 -------------------------------------------------------------------------------
 local _, ns = ...
 local DF = EllesmereUI.DotForecast
@@ -15,7 +16,7 @@ local UnitHealthMax = UnitHealthMax
 local PlainGUID, IsDead = DF.PlainGUID, DF.IsDead
 local pairs, next, pcall = pairs, next, pcall
 
-local DOT_UNITS = { target = true, focus = true }
+local DOT_UNITS = { target = true, focus = true, targettarget = true, focustarget = true }
 local active = {}  -- [unit] = frame with the forecast on
 
 local function NewBar(ab)
@@ -101,7 +102,7 @@ function ns.UF_SeatDotBars(ab)
             end
             if shape then
                 pcall(fill.RemoveMaskTexture, fill, shape)
-                if ab._blizzMaskOn then fill:AddMaskTexture(shape) end
+                if ab._hpBar._blizzMaskOn then fill:AddMaskTexture(shape) end
             end
         end
     end
@@ -114,8 +115,8 @@ end
 
 -- Painter for the dotfc channel and the tracker: value, show, then anchor.
 local function Paint(frame, unit)
-    local ab = frame.HealthPrediction.damageAbsorb
-    if not ab._dotOn then return end
+    local ab = ns.UF_ForecastHost(frame)
+    if not (ab and ab._dotOn) then return end
     local bar, cb = ab._dot, ab._dotCombo
     if not (bar._vis or cb._vis or DF.Any()) then return end
     local guid = unit and PlainGUID(unit)
@@ -156,10 +157,10 @@ end
 
 --- Settings pass for one frame (unitKey = its settings key), beside UF_HotApply.
 function ns.UF_DotApply(frame, unitKey, s)
-    local hpe = frame.HealthPrediction
-    local ab = hpe and hpe.damageAbsorb
-    if not (ab and ab._curClip) then return end
     local on = DOT_UNITS[unitKey] and s and s.dotForecast == true and DF.Supported()
+    local ab
+    if on then ab = ns.UF_BuildForecastHost(frame, s) else ab = ns.UF_ForecastHost(frame) end
+    if not (ab and ab._curClip) then return end
     if not on then
         if ab._dotOn then
             ab._dotOn = nil

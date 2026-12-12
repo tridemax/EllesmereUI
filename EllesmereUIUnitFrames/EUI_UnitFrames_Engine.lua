@@ -112,18 +112,22 @@ local CHANNEL_EVENTS = {
 -- and the power text through the value flush below; the power channel keeps
 -- the full paint on its own events.
 -- dotfc = the DoT Forecast stripes: a DoT tick lands as a health change.
+-- hotfc = the HoT Forecast stripes: identity repaints only (the tracker paints ticks).
 local BORDER_COLOR_EVENTS = { "UNIT_FACTION", "UNIT_FLAGS", "UNIT_NAME_UPDATE", "UNIT_PORTRAIT_UPDATE", "UNIT_MODEL_CHANGED" }
 local OPTIN_EVENTS = {
     healpred = { "UNIT_HEAL_PREDICTION", "UNIT_MAXHEALTH",
                  "UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "UNIT_MAX_HEALTH_MODIFIERS_CHANGED" },
     absglow  = { "UNIT_HEALTH" },
     dotfc    = { "UNIT_HEALTH", "UNIT_MAXHEALTH" },
+    hotfc    = {},
     maxhp    = { "UNIT_MAX_HEALTH_MODIFIERS_CHANGED", "UNIT_MAXHEALTH" },
     powerval = { "UNIT_POWER_FREQUENT" },
     bordercolor = BORDER_COLOR_EVENTS,
     borderclassification = { "UNIT_CLASSIFICATION_CHANGED", unpack(BORDER_COLOR_EVENTS) },
     textclassification = { "UNIT_CLASSIFICATION_CHANGED" },
 }
+-- Opt-in channels the tot/fot poll tick paints (no unit events reach those frames).
+local POLL_OPTIN = { dotfc = true }
 
 -- Events consumed by the castbar channel; routed raw (event identity matters
 -- to the painter), never deduped -- a STOP and a START in one frame are both
@@ -723,6 +727,13 @@ function Engine.SetChannelOn(frame, channel, on)
     elseif not on and idx then
         table.remove(chans, idx)
     end
+    if POLL_OPTIN[channel] then
+        local any = nil
+        for i = 1, #chans do
+            if POLL_OPTIN[chans[i]] then any = true break end
+        end
+        frame._euiPollOptin = any
+    end
     local unit = info.unit
     local t = trackers[unit]
     if not t then return end
@@ -798,6 +809,12 @@ pollTicker:SetScript("OnUpdate", function(self, elapsed)
                 Paint(frame, "power", "Poll")
                 Paint(frame, "text", "Poll")
                 Paint(frame, "absorb", "Poll")
+                if frame._euiPollOptin then
+                    local chans = attached[frame].channels
+                    for i = 1, #chans do
+                        if POLL_OPTIN[chans[i]] then Paint(frame, chans[i], "Poll") end
+                    end
+                end
             end
         end
     end

@@ -878,7 +878,8 @@ function ns.UF_ApplyBlizzBarArt(frame)
             mask = health:CreateMaskTexture()
             health._blizzMask = mask
         end
-        local hp = frame.HealthPrediction and frame.HealthPrediction.damageAbsorb
+        -- The absorb overlay or forecast host (a plain table on the small frames).
+        local hp = ns.UF_ForecastHost(frame)
         -- Reused scratch list (a layout pass allocates nothing).
         local bars = ns._ufBarScratch
         if not bars then bars = {}; ns._ufBarScratch = bars end
@@ -894,7 +895,7 @@ function ns.UF_ApplyBlizzBarArt(frame)
                 local sb = bars[i]
                 if sb and sb.GetStatusBarTexture then ns.UF_SetMask(sb:GetStatusBarTexture(), mask) end
             end
-            if hp then hp._blizzMaskOn = true end
+            health._blizzMaskOn = true
         else
             -- Mirrored small frame (or no mask art): plain fills.
             if mask then
@@ -907,7 +908,7 @@ function ns.UF_ApplyBlizzBarArt(frame)
                     if t then pcall(t.RemoveMaskTexture, t, mask) end
                 end
             end
-            if hp then hp._blizzMaskOn = nil end
+            health._blizzMaskOn = nil
             ns.UF_BlizzBarShadow(health, nil, HB.h)
         end
         -- Heal prediction segments and the HoT Forecast bar take the shape

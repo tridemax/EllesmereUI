@@ -9,14 +9,14 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Forever hides health and, in combat, every aura, so HoTs are tracked from
 --  the player's own casts: the live description gives the amount (healing
 --  bonus included) and duration, kept as a tick schedule. The recipient is
---  the unit SENT names (a group member, the friendly target or focus; one the
---  player cannot assist means auto self-cast); an unreadable name falls back
---  to the one group unit whose auras change as the cast lands. Wild Growth
---  heals the target's party: the party, or the named target's raid subgroup,
---  less those its aura did not reach. A single-target HoT with a known
---  recipient shows in full while it casts (Regrowth beside its direct heal's
---  prediction). A consumer that sees the unit dead drops its HoTs. Not seen:
---  dispels and early removal, pets.
+--  the unit SENT names (a group member, the friendly target, focus or one of
+--  their targets; one the player cannot assist means auto self-cast); an
+--  unreadable name falls back to the one group unit whose auras change as
+--  the cast lands. Wild Growth heals the target's party: the party, or the
+--  named target's raid subgroup, less those its aura did not reach. A
+--  single-target HoT with a known recipient shows in full while it casts
+--  (Regrowth beside its direct heal's prediction). A consumer that sees the
+--  unit dead drops its HoTs. Not seen: dispels and early removal, pets.
 --
 --  Exception to "no wall-clock timers as logic gates": ticks, landing and
 --  pending casts are timed (no combat log, no readable aura).
@@ -65,6 +65,10 @@ local PENDING_TIMEOUT = 10
 local PARTY_UNITS, RAID_UNITS = {}, {}
 for i = 1, 4 do PARTY_UNITS[i] = "party" .. i end
 for i = 1, 40 do RAID_UNITS[i] = "raid" .. i end
+-- Non-group units SENT can name, checked in this order.
+local OUTSIDE_UNITS = { "target", "focus", "targettarget", "focustarget" }
+local IS_OUTSIDE = {}
+for i = 1, #OUTSIDE_UNITS do IS_OUTSIDE[OUTSIDE_UNITS[i]] = true end
 
 local consumers = {}  -- [key] = fn(guids): repaints what shows a GUID in the set (nil: everything)
 local on = false
@@ -199,13 +203,27 @@ local function GroupUnits(raid)
     return raid and RAID_UNITS or PARTY_UNITS, n
 end
 
---- True when sentName is unit's name, nil when that name is secret.
+--- True when sentName (a plain string) names unit, nil when unit's name is
+--- secret. Forever: UnitName returns (first, surname); casts name "First
+--- Surname", plus "-Realm" for another realm's player.
+local lastSent, lastBare  -- sentName less its realm, for the last name asked
 local function NameIs(unit, sentName)
     local full = GetUnitName(unit, true)
     if not IsSecret(full) and full == sentName then return true end
-    local short = UnitName(unit)
-    if IsSecret(short) then return nil end
-    return short == sentName
+    local first, surname = UnitName(unit)
+    if IsSecret(first) then return nil end
+    if first == nil then return false end
+    if sentName == first then return true end
+    if IsSecret(surname) then return nil end
+    -- UICore loads after this file: look the helper up at call time.
+    local joined = type(surname) == "string" and surname ~= ""
+        and EllesmereUI.WithSurname(first, surname, true) or nil
+    if sentName == joined then return true end
+    -- The last hyphen starts the realm: a surname may hold one.
+    if sentName ~= lastSent then
+        lastSent, lastBare = sentName, sentName:match("^(.+)%-[^%-]+$")
+    end
+    return lastBare ~= nil and (lastBare == first or lastBare == joined)
 end
 HF.NameIs = NameIs
 
@@ -220,7 +238,7 @@ local function SelfUnit(raid)
     return nil
 end
 
--- The unit SENT names: a group member, the friendly target or focus, or the
+-- The unit SENT names: a group member, a friendly OUTSIDE_UNITS entry, or the
 -- player (auto self-cast) for one the player cannot assist. false for any
 -- other readable name, nil for an unreadable one.
 local function RecipientUnit(sentName)
@@ -232,8 +250,8 @@ local function RecipientUnit(sentName)
         if NameIs(units[i], sentName) then return units[i] end
     end
     local selfCast = false
-    for i = 1, 2 do
-        local unit = i == 1 and "target" or "focus"
+    for i = 1, #OUTSIDE_UNITS do
+        local unit = OUTSIDE_UNITS[i]
         if UnitExists(unit) and NameIs(unit, sentName) then
             local assist = UnitCanAssist("player", unit)
             if IsSecret(assist) then return nil end
@@ -246,9 +264,9 @@ local function RecipientUnit(sentName)
 end
 
 -- Wild Growth's reach among the group: the whole party, or in a raid the
--- named target's subgroup; none for a target or focus outside the group.
+-- named target's subgroup; none for a unit outside the group.
 local function PartyOf(sentUnit)
-    if sentUnit == "target" or sentUnit == "focus" then return {} end
+    if IS_OUTSIDE[sentUnit] then return {} end
     local raid = IsInRaid()
     local units, n = GroupUnits(raid)
     if not raid then

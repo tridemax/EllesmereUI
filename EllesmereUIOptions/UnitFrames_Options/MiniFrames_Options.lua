@@ -1728,9 +1728,16 @@ function ns.UFO_BuildFoTToTOptions(W, parent, y, settingsTable, unitKey)
 
     -- Power bar in the EUI look only (the stock styles paint their own).
     local totPower = not EllesmereUI.BlizzStyle.Get("unitframes")
+    local opts = totPower and { hasPowerBar = true, powerPositionMenu = true } or {}
+    -- WoW Forever HoT and DoT Forecast: its own section, last.
+    opts.afterPowerRow = function(Ww, pp, yy)
+        return ns.UFO_BuildForecastRow(Ww, pp, yy, {
+            Get = function(key) return settingsTable[key] end,
+            Set = function(key, v) settingsTable[key] = v; ReloadAndUpdate() end,
+        }, true)
+    end
     local displayHeader, sizeRow, textHeader, textRow
-    y, displayHeader, sizeRow, textHeader, textRow = BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enableRow, nil,
-        totPower and { hasPowerBar = true, powerPositionMenu = true } or nil)
+    y, displayHeader, sizeRow, textHeader, textRow = BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enableRow, nil, opts)
 
     -- Store click targets for hover highlight system
     parent._ufClickTargets = {

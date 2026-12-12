@@ -188,6 +188,45 @@ end
 -- ever happens. Wired into oUF via HealthPrediction.Override so oUF keeps event
 -- registration (UNIT_HEALTH, UNIT_ABSORB_AMOUNT_CHANGED, ...) and enable/disable.
 
+local function ClipToFilled(clip, hpBar, hpTex, isVert, isReversed)
+    clip:ClearAllPoints()
+    if isVert then
+        if isReversed then
+            clip:SetPoint("TOPLEFT", hpBar, "TOPLEFT", 0, 0)
+            clip:SetPoint("BOTTOMRIGHT", hpTex, "BOTTOMRIGHT", 0, 0)
+        else
+            clip:SetPoint("BOTTOMLEFT", hpBar, "BOTTOMLEFT", 0, 0)
+            clip:SetPoint("TOPRIGHT", hpTex, "TOPRIGHT", 0, 0)
+        end
+    elseif isReversed then
+        clip:SetPoint("TOPRIGHT", hpBar, "TOPRIGHT", 0, 0)
+        clip:SetPoint("BOTTOMLEFT", hpTex, "BOTTOMLEFT", 0, 0)
+    else
+        clip:SetPoint("TOPLEFT", hpBar, "TOPLEFT", 0, 0)
+        clip:SetPoint("BOTTOMRIGHT", hpTex, "BOTTOMRIGHT", 0, 0)
+    end
+end
+
+-- seal: px the missing-part clip overlaps into the fill.
+local function ClipToMissing(clip, hpBar, hpTex, isVert, isReversed, seal)
+    clip:ClearAllPoints()
+    if isVert then
+        if isReversed then
+            clip:SetPoint("TOPLEFT", hpTex, "BOTTOMLEFT", 0, seal)
+            clip:SetPoint("BOTTOMRIGHT", hpBar, "BOTTOMRIGHT", 0, 0)
+        else
+            clip:SetPoint("BOTTOMLEFT", hpTex, "TOPLEFT", 0, -seal)
+            clip:SetPoint("TOPRIGHT", hpBar, "TOPRIGHT", 0, 0)
+        end
+    elseif isReversed then
+        clip:SetPoint("TOPRIGHT", hpTex, "TOPLEFT", seal, 0)
+        clip:SetPoint("BOTTOMLEFT", hpBar, "BOTTOMLEFT", 0, 0)
+    else
+        clip:SetPoint("TOPLEFT", hpTex, "TOPRIGHT", -seal, 0)
+        clip:SetPoint("BOTTOMRIGHT", hpBar, "BOTTOMRIGHT", 0, 0)
+    end
+end
+
 -- Re-anchor existing absorb bars for the current fill state (reverse + axis).
 -- Called from the live-update path on a reverse/vertical fill toggle.
 -- `settingsOverride` lets the creation path pass the settings table it already
@@ -254,14 +293,16 @@ local function UpdateAbsorbBarReverseFill(frame, isReversed, settingsOverride)
     missClip:ClearAllPoints()
     ab:ClearAllPoints()
     fw:ClearAllPoints()
+    if absorbMode ~= "right" and absorbMode ~= "left" then
+        ClipToFilled(curClip, hpBar, hpTex, isVert, isReversed)
+    end
 
     if isVert then
         -- missClip + forward bar use the overlay layout (from the origin edge in
         -- Overlay Reverse (Full)); in the other modes the backfill shows the
         -- absorb and the Override hides fw.
+        ClipToMissing(missClip, hpBar, hpTex, true, isReversed, orFull and 0 or 1)
         if isReversed then
-            missClip:SetPoint("TOPLEFT",     hpTex, "BOTTOMLEFT",  0, orFull and 0 or 1)
-            missClip:SetPoint("BOTTOMRIGHT", hpBar, "BOTTOMRIGHT", 0, 0)
             fw:SetReverseFill(true)
             if orFull then
                 fw:SetPoint("TOPLEFT",  hpBar, "TOPLEFT",  0, 0)
@@ -271,8 +312,6 @@ local function UpdateAbsorbBarReverseFill(frame, isReversed, settingsOverride)
                 fw:SetPoint("TOPRIGHT", hpTex, "BOTTOMRIGHT", 0, 0)
             end
         else
-            missClip:SetPoint("BOTTOMLEFT", hpTex, "TOPLEFT",  0, orFull and 0 or -1)
-            missClip:SetPoint("TOPRIGHT",   hpBar, "TOPRIGHT", 0, 0)
             fw:SetReverseFill(false)
             if orFull then
                 fw:SetPoint("BOTTOMLEFT",  hpBar, "BOTTOMLEFT",  0, 0)
@@ -304,21 +343,15 @@ local function UpdateAbsorbBarReverseFill(frame, isReversed, settingsOverride)
             -- modes; Full draws that excess through fw instead).
             -- Axis-swapped for vertical, mirrored for reversed fill.
             if isReversed then
-                curClip:SetPoint("TOPLEFT",     hpBar, "TOPLEFT",     0, 0)
-                curClip:SetPoint("BOTTOMRIGHT", hpTex, "BOTTOMRIGHT", 0, 0)
                 ab:SetReverseFill(false)
                 ab:SetPoint("BOTTOMLEFT",  hpTex, "BOTTOMLEFT",  0, 0)
                 ab:SetPoint("BOTTOMRIGHT", hpTex, "BOTTOMRIGHT", 0, 0)
             else
-                curClip:SetPoint("BOTTOMLEFT", hpBar, "BOTTOMLEFT", 0, 0)
-                curClip:SetPoint("TOPRIGHT",   hpTex, "TOPRIGHT",   0, 0)
                 ab:SetReverseFill(true)
                 ab:SetPoint("TOPLEFT",  hpTex, "TOPLEFT",  0, 0)
                 ab:SetPoint("TOPRIGHT", hpTex, "TOPRIGHT", 0, 0)
             end
         elseif isReversed then
-            curClip:SetPoint("TOPLEFT",     hpBar, "TOPLEFT",       0, 0)
-            curClip:SetPoint("BOTTOMRIGHT", hpTex, "BOTTOMRIGHT",   0, 0)
             if osFromLeft then
                 ab:SetReverseFill(true)
                 ab:SetPoint("BOTTOMLEFT",  hpTex, "BOTTOMLEFT",  0, 0)
@@ -329,8 +362,6 @@ local function UpdateAbsorbBarReverseFill(frame, isReversed, settingsOverride)
                 ab:SetPoint("BOTTOMRIGHT", hpBar, "BOTTOMRIGHT", 0, 0)
             end
         else
-            curClip:SetPoint("BOTTOMLEFT", hpBar, "BOTTOMLEFT", 0, 0)
-            curClip:SetPoint("TOPRIGHT",   hpTex, "TOPRIGHT",   0, 0)
             if osFromLeft then
                 ab:SetReverseFill(false)
                 ab:SetPoint("TOPLEFT",  hpTex, "TOPLEFT",  0, 0)
@@ -348,12 +379,8 @@ local function UpdateAbsorbBarReverseFill(frame, isReversed, settingsOverride)
             if healMode == "right" or healMode == "left" then
                 healClip:SetPoint("TOPLEFT",     hpBar, "TOPLEFT",     0, 0)
                 healClip:SetPoint("BOTTOMRIGHT", hpBar, "BOTTOMRIGHT", 0, 0)
-            elseif isReversed then
-                healClip:SetPoint("TOPLEFT",     hpBar, "TOPLEFT",     0, 0)
-                healClip:SetPoint("BOTTOMRIGHT", hpTex, "BOTTOMRIGHT", 0, 0)
             else
-                healClip:SetPoint("BOTTOMLEFT", hpBar, "BOTTOMLEFT", 0, 0)
-                healClip:SetPoint("TOPRIGHT",   hpTex, "TOPRIGHT",   0, 0)
+                ClipToFilled(healClip, hpBar, hpTex, true, isReversed)
             end
         end
         if ha then
@@ -385,9 +412,8 @@ local function UpdateAbsorbBarReverseFill(frame, isReversed, settingsOverride)
     -- missClip + forward bar use the overlay layout (from the origin edge in
     -- Overlay Reverse (Full)); in the other modes the backfill shows the
     -- absorb and the Override hides fw.
+    ClipToMissing(missClip, hpBar, hpTex, false, isReversed, orFull and 0 or 1)
     if isReversed then
-        missClip:SetPoint("TOPRIGHT",    hpTex, "TOPLEFT", orFull and 0 or 1, 0)
-        missClip:SetPoint("BOTTOMLEFT",  hpBar, "BOTTOMLEFT", 0, 0)
         fw:SetReverseFill(true)
         if orFull then
             fw:SetPoint("TOPRIGHT",    hpBar, "TOPRIGHT",    0, 0)
@@ -397,8 +423,6 @@ local function UpdateAbsorbBarReverseFill(frame, isReversed, settingsOverride)
             fw:SetPoint("BOTTOMRIGHT", hpTex, "BOTTOMLEFT", 0, 0)
         end
     else
-        missClip:SetPoint("TOPLEFT",     hpTex, "TOPRIGHT", orFull and 0 or -1, 0)
-        missClip:SetPoint("BOTTOMRIGHT", hpBar, "BOTTOMRIGHT", 0, 0)
         fw:SetReverseFill(false)
         if orFull then
             fw:SetPoint("TOPLEFT",    hpBar, "TOPLEFT",    0, 0)
@@ -430,21 +454,15 @@ local function UpdateAbsorbBarReverseFill(frame, isReversed, settingsOverride)
         -- excess past empty (fw hidden by the Override, like the edge modes;
         -- Full draws that excess through fw instead).
         if isReversed then
-            curClip:SetPoint("TOPRIGHT",   hpBar, "TOPRIGHT",   0, 0)
-            curClip:SetPoint("BOTTOMLEFT", hpTex, "BOTTOMLEFT", 0, 0)
             ab:SetReverseFill(false)
             ab:SetPoint("TOPLEFT",    hpTex, "TOPLEFT",    0, 0)
             ab:SetPoint("BOTTOMLEFT", hpTex, "BOTTOMLEFT", 0, 0)
         else
-            curClip:SetPoint("TOPLEFT",     hpBar, "TOPLEFT",     0, 0)
-            curClip:SetPoint("BOTTOMRIGHT", hpTex, "BOTTOMRIGHT", 0, 0)
             ab:SetReverseFill(true)
             ab:SetPoint("TOPRIGHT",    hpTex, "TOPRIGHT",    0, 0)
             ab:SetPoint("BOTTOMRIGHT", hpTex, "BOTTOMRIGHT", 0, 0)
         end
     elseif isReversed then
-        curClip:SetPoint("TOPRIGHT",    hpBar, "TOPRIGHT", 0, 0)
-        curClip:SetPoint("BOTTOMLEFT",  hpTex, "BOTTOMLEFT", 0, 0)
         if osFromLeft then
             ab:SetReverseFill(true)
             ab:SetPoint("TOPLEFT",    hpTex, "TOPLEFT",    0, 0)
@@ -455,8 +473,6 @@ local function UpdateAbsorbBarReverseFill(frame, isReversed, settingsOverride)
             ab:SetPoint("BOTTOMLEFT", hpBar, "BOTTOMLEFT", 0, 0)
         end
     else
-        curClip:SetPoint("TOPLEFT",     hpBar, "TOPLEFT",  0, 0)
-        curClip:SetPoint("BOTTOMRIGHT", hpTex, "BOTTOMRIGHT", 0, 0)
         if osFromLeft then
             ab:SetReverseFill(false)
             ab:SetPoint("TOPRIGHT",    hpTex, "TOPRIGHT",    0, 0)
@@ -476,12 +492,8 @@ local function UpdateAbsorbBarReverseFill(frame, isReversed, settingsOverride)
         if healMode == "right" or healMode == "left" then
             healClip:SetPoint("TOPLEFT",     hpBar, "TOPLEFT",     0, 0)
             healClip:SetPoint("BOTTOMRIGHT", hpBar, "BOTTOMRIGHT", 0, 0)
-        elseif isReversed then
-            healClip:SetPoint("TOPRIGHT",   hpBar, "TOPRIGHT",   0, 0)
-            healClip:SetPoint("BOTTOMLEFT", hpTex, "BOTTOMLEFT", 0, 0)
         else
-            healClip:SetPoint("TOPLEFT",     hpBar, "TOPLEFT",     0, 0)
-            healClip:SetPoint("BOTTOMRIGHT", hpTex, "BOTTOMRIGHT", 0, 0)
+            ClipToFilled(healClip, hpBar, hpTex, false, isReversed)
         end
     end
     if ha then
@@ -605,7 +617,7 @@ function ns.UF_NewHealPredBar(ab)
 end
 
 -- Seats the segment fills' masks: the health-bar-bounds edge mask and, under
--- Blizzard Style, the stock bar shape (ab._blizzMaskOn, stamped by the art
+-- Blizzard Style, the stock bar shape (hpBar._blizzMaskOn, stamped by the art
 -- pass). Both apply only while the segments sit inside the bar (Overheal 0).
 -- A texture swap makes new fills, so this runs after every swap, parent
 -- change and art pass.
@@ -624,7 +636,7 @@ function ns.UF_HealPredMasks(ab)
             end
             if shape then
                 pcall(fill.RemoveMaskTexture, fill, shape)
-                if inside and ab._blizzMaskOn then fill:AddMaskTexture(shape) end
+                if inside and ab._hpBar._blizzMaskOn then fill:AddMaskTexture(shape) end
             end
         end
     end
@@ -639,6 +651,41 @@ function ns.UF_SeatHotBar(ab)
     hot:SetParent(((ab._predOver or 0) > 0 and ab._predHolder) or ab._missClip)
     hot:SetFrameLevel(ab._hpBar:GetFrameLevel() + 2)
     ns.UF_HealPredMasks(ab)
+end
+
+-- Target of Target / Focus Target have no absorb overlay: their forecast bars
+-- use this host, which carries the overlay's field names.
+function ns.UF_ForecastHost(frame)
+    local hpe = frame.HealthPrediction
+    return (hpe and hpe.damageAbsorb) or frame._fcHost
+end
+
+--- The host for a forecast turning on, built on first use and laid out for s.
+function ns.UF_BuildForecastHost(frame, s)
+    local hpe = frame.HealthPrediction
+    if hpe and hpe.damageAbsorb then return hpe.damageAbsorb end
+    local hpBar = frame.Health
+    if not hpBar then return nil end
+    local host = frame._fcHost
+    if not host then
+        local mask = hpBar:CreateMaskTexture()
+        mask:SetAllPoints(hpBar)
+        mask:SetTexture("Interface\\Buttons\\WHITE8X8")
+        local curClip = CreateFrame("Frame", nil, hpBar)
+        curClip:SetClipsChildren(true)
+        local missClip = CreateFrame("Frame", nil, hpBar)
+        missClip:SetClipsChildren(true)
+        host = { _hpBar = hpBar, _curClip = curClip, _missClip = missClip, _absorbMask = mask }
+        frame._fcHost = host
+    end
+    host._isReversed = (s and s.healthReverseFill) and true or false
+    host._isVert = (s and s.healthVerticalFill) and true or false
+    local hpTex = hpBar:GetStatusBarTexture()
+    if hpTex then
+        ClipToFilled(host._curClip, hpBar, hpTex, host._isVert, host._isReversed)
+        ClipToMissing(host._missClip, hpBar, hpTex, host._isVert, host._isReversed, 1)
+    end
+    return host
 end
 
 -- Size and the Overheal holder: both follow the health bar's size and fill

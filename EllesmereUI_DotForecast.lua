@@ -4,7 +4,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  DoT Forecast tracker (WoW Forever druids, English clients): the damage the
 --  player's DoTs have yet to deal, per GUID, scheduled from the player's casts
---  and live spell descriptions. Tracks only while a consumer is set.
+--  and live spell descriptions. Tracks only while a consumer is set. A cast
+--  counts once its victim's auras change, heard on the target or focus, or on
+--  the nameplate or boss token of their targets.
 --  Exception to "no wall-clock timers as logic gates": Forever hides enemy
 --  health, auras and the combat log, so ticks, landing and expiry are timed.
 -------------------------------------------------------------------------------
@@ -45,6 +47,14 @@ local SLACK = 0.2  -- a tick's health event can arrive this early
 local EXPIRE_GRACE = 0.5
 -- The victim's aura change can arrive before or after SUCCEEDED.
 local LAND_BEFORE, LAND_AFTER = 0.3, 0.6
+-- A watched nameplate or boss token is heard this long from SENT.
+local WATCH_TIME = 3
+-- Foes SENT can name, checked in this order; the last two have no unit events.
+local FOE_UNITS = { "target", "focus", "targettarget", "focustarget" }
+local UNHEARD = { targettarget = true, focustarget = true }
+local FOE_TOKENS = {}  -- nameplate1..40, boss1..5
+for i = 1, 40 do FOE_TOKENS[i] = "nameplate" .. i end
+for i = 1, 5 do FOE_TOKENS[40 + i] = "boss" .. i end
 
 local consumers = {}  -- [key] = fn(guids); guids nil: everything
 local on = false
@@ -54,9 +64,12 @@ local records = {}
 local pending         -- DoT cast between SENT and SUCCEEDED
 local comboCurves = {}  -- [ticks left] = step curve
 local waiting = {}    -- casts not yet seen landing, oldest first
-local lastAt = { target = -1, focus = -1 }  -- last aura change per watched unit
+local lastAt = {}     -- [unit] = last aura change on a foe token
 local lastGuid = {}   -- and that unit's GUID then
+local watched = {}    -- [nameplate or boss token] = when its watch ends
+local epoch = 0       -- bumped on every start and stop; older timers stand down
 local castFrame = CreateFrame("Frame")  -- events only while a consumer is set
+local watchFrame = CreateFrame("Frame") -- UNIT_AURA of the watched tokens only
 
 --- True on a client and class the forecast can run on.
 function DF.Supported()
@@ -140,16 +153,15 @@ end
 
 -- A miss adds no aura: a cast counts once its victim's UNIT_AURA adds or
 -- updates one, from LAND_BEFORE before SUCCEEDED to LAND_AFTER after it.
-local function LandedJustNow(guid)
-    local now = GetTime()
+local function LandedSince(guid, from)
     for unit, t in pairs(lastAt) do
-        if lastGuid[unit] == guid and now - t <= LAND_BEFORE then return true end
+        if lastGuid[unit] == guid and t >= from then return true end
     end
     return false
 end
 
 local function Await(guid, def, rec)
-    if LandedJustNow(guid) then
+    if LandedSince(guid, GetTime() - LAND_BEFORE) then
         Commit(guid, def, rec)
         return
     end
@@ -162,6 +174,23 @@ local function Await(guid, def, rec)
     end)
 end
 
+-- Several foes fit the cast's name: when the window closes, the one that
+-- landed takes it; none or more, and it is dropped.
+local function Settle(foes, def, rec)
+    local e = epoch
+    C_Timer.After(LAND_AFTER, function()
+        if e ~= epoch then return end
+        local from, hit = rec.t0 - LAND_BEFORE, nil
+        for i = 1, #foes do
+            if LandedSince(foes[i].guid, from) then
+                if hit then return end
+                hit = foes[i].guid
+            end
+        end
+        if hit then Commit(hit, def, rec) end
+    end)
+end
+
 local function FoeGUID(unit)
     if not (UnitExists(unit) and UnitCanAttack("player", unit)) then return nil end
     return PlainGUID(unit)
@@ -169,7 +198,6 @@ end
 
 -- The lists are secret in combat; their presence is not.
 local function OnAura(unit, info)
-    if unit ~= "target" and unit ~= "focus" then return end
     if IsSecret(info) or type(info) ~= "table" then return end
     local added, updated = info.addedAuras, info.updatedAuraInstanceIDs
     if not (IsSecret(added) or added ~= nil or IsSecret(updated) or updated ~= nil) then return end
@@ -213,22 +241,75 @@ local function DefFor(spellID)
     return byName[name]
 end
 
--- The foe SENT names and its GUID: the target, or the focus (@focus). An
--- unreadable sent name means the target, else the focus; a secret target
--- name that no other unit matches means the target. nil for anything else.
-local function SentFoe(sentName)
-    local tGuid, fGuid = FoeGUID("target"), FoeGUID("focus")
-    if IsSecret(sentName) or type(sentName) ~= "string" or sentName == "" then
-        if tGuid then return "target", tGuid end
-        if fGuid then return "focus", fGuid end
-        return nil
+-- The foes SENT's name fits, one per GUID, or nil. An unreadable name fits
+-- the target if it is a foe, else every foe; a secret target name fits the
+-- target when no other unit does.
+local function SentFoes(sentName)
+    local readable = not IsSecret(sentName) and type(sentName) == "string" and sentName ~= ""
+    local foes, unsure
+    for i = 1, #FOE_UNITS do
+        local unit = FOE_UNITS[i]
+        local guid = FoeGUID(unit)
+        if guid then
+            local fits = true
+            if readable then fits = NameIs(unit, sentName) end
+            if fits then
+                foes = foes or {}
+                local dup = false
+                for j = 1, #foes do
+                    if foes[j].guid == guid then dup = true break end
+                end
+                if not dup then foes[#foes + 1] = { unit = unit, guid = guid } end
+                if not readable and i == 1 then return foes end
+            elseif fits == nil and i == 1 then
+                unsure = guid
+            end
+        end
     end
-    local isTarget = tGuid and NameIs("target", sentName)
-    if isTarget then return "target", tGuid end
-    if fGuid and NameIs("focus", sentName) then return "focus", fGuid end
-    if tGuid and isTarget == nil then return "target", tGuid end
+    if not foes and unsure then foes = { { unit = "target", guid = unsure } } end
+    return foes
+end
+
+-- The nameplate or boss token showing guid, or nil.
+local function HeardToken(guid)
+    for i = 1, #FOE_TOKENS do
+        local token = FOE_TOKENS[i]
+        if PlainGUID(token) == guid then return token end
+    end
     return nil
 end
+
+-- Registers UNIT_AURA for the two watches that end last.
+local function Rewatch()
+    local a, b, ta, tb
+    for token, ends in pairs(watched) do
+        if not a or ends > ta then
+            a, ta, b, tb = token, ends, a, ta
+        elseif not b or ends > tb then
+            b, tb = token, ends
+        end
+    end
+    watchFrame:UnregisterEvent("UNIT_AURA")
+    if b then
+        watchFrame:RegisterUnitEvent("UNIT_AURA", a, b)
+    elseif a then
+        watchFrame:RegisterUnitEvent("UNIT_AURA", a)
+    end
+end
+
+local function Watch(token)
+    local ends = GetTime() + WATCH_TIME
+    watched[token] = ends
+    Rewatch()
+    local e = epoch
+    C_Timer.After(WATCH_TIME, function()
+        if e ~= epoch or watched[token] ~= ends then return end
+        watched[token] = nil
+        Rewatch()
+    end)
+end
+
+watchFrame:SetScript("OnEvent", function(_, _, unit, info) OnAura(unit, info) end)
 
 -- { A1 .. A5 } and the duration; nil unless the point counts read 1..5 in order.
 local function ComboAmounts(nums)
@@ -298,13 +379,24 @@ local function OnSent(sentName, castGUID, spellID)
     if not def then return end
     pending = nil
     if IsSecret(castGUID) or castGUID == nil then return end
-    local unit, guid = SentFoe(sentName)
-    if not unit then return end
+    local foes = SentFoes(sentName)
+    if not foes then return end
+    -- Every foe's landing must be heard, or the cast is dropped.
+    for i = 1, #foes do
+        local foe = foes[i]
+        if UNHEARD[foe.unit] then
+            foe.token = HeardToken(foe.guid)
+            if not foe.token then return end
+        end
+    end
     local nums = Description(spellID)
     if not nums then return end
-    local rec = NewRecord(def, nums, unit)
+    local rec = NewRecord(def, nums, foes[1].unit)
     if not rec then return end
-    pending = { castGUID = castGUID, guid = guid, def = def, rec = rec }
+    pending = { castGUID = castGUID, foes = foes, def = def, rec = rec }
+    for i = 1, #foes do
+        if foes[i].token then Watch(foes[i].token) end
+    end
 end
 
 local function OnSucceeded(castGUID)
@@ -312,7 +404,11 @@ local function OnSucceeded(castGUID)
     if not pend or IsSecret(castGUID) or pend.castGUID ~= castGUID then return end
     pending = nil
     pend.rec.t0 = GetTime()
-    Await(pend.guid, pend.def, pend.rec)
+    if #pend.foes == 1 then
+        Await(pend.foes[1].guid, pend.def, pend.rec)
+    else
+        Settle(pend.foes, pend.def, pend.rec)
+    end
 end
 
 castFrame:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
@@ -329,10 +425,13 @@ end)
 --  Consumers
 -------------------------------------------------------------------------------
 local function Reset()
+    epoch = epoch + 1
     pending = nil
     wipe(waiting)
+    wipe(lastAt)
     wipe(lastGuid)
-    lastAt.target, lastAt.focus = -1, -1
+    wipe(watched)
+    watchFrame:UnregisterAllEvents()
     wipe(records)
 end
 

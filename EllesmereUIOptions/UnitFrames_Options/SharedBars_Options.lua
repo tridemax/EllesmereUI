@@ -3301,6 +3301,64 @@ function ns.UFO_BuildClassResourceSection(parent, y, ctx)
     return y, sharedClassResHeader, sharedClassResRow
 end
 
+--- HoT and DoT Forecast toggles with stripe colors, for the ones this
+--- character supports (y unchanged for none). acc: Get(key), Set(key, value),
+--- and on a shared page Supports(key) and ApplySupport(region, key, tip).
+function ns.UFO_BuildForecastRow(W, parent, y, acc, withHeader)
+    local RegisterWidgetRefresh = ns._UFO_OptEnv.RegisterWidgetRefresh
+    local HF, DF = EllesmereUI.HotForecast, EllesmereUI.DotForecast
+    local cfgs, keys, dflts, tips = {}, {}, {}, {}
+    local function On(key) return acc.Get(key) == true end
+    if HF and HF.Supported() then
+        cfgs[#cfgs + 1] = { type="toggle", text="HoT Forecast",
+              tooltip="Stripes the healing your own heal-over-time spells have yet to do, past any incoming heals. It follows your casts, so a HoT dispelled or removed early still shows until it would have ended.",
+              getValue=function() return On("hotForecast") end,
+              setValue=function(v) acc.Set("hotForecast", v); EllesmereUI:RefreshPage() end }
+        keys[#cfgs], dflts[#cfgs] = "hotForecast", HF.DEFAULT_COLOR
+    end
+    if DF and DF.Supported() then
+        cfgs[#cfgs + 1] = { type="toggle", text="DoT Forecast",
+              tooltip="Stripes the part of an enemy's health that your own damage-over-time spells have yet to deal. It follows your casts and waits for the debuff to land, so a miss, dodge or parry shows nothing; a DoT removed early still shows until it would have ended. A DoT cast at your target's or focus's target shows only while that enemy has a nameplate or boss frame.",
+              getValue=function() return On("dotForecast") end,
+              setValue=function(v) acc.Set("dotForecast", v); EllesmereUI:RefreshPage() end }
+        keys[#cfgs], dflts[#cfgs] = "dotForecast", DF.DEFAULT_COLOR
+        tips[#cfgs] = "The DoT Forecast is available for the Target, Focus, Target of Target and Focus Target frames."
+    end
+    if #cfgs == 0 then return y end
+    local _, h
+    if withHeader then
+        local title = (#cfgs == 2 and "HOT AND DOT FORECAST")
+            or (keys[1] == "hotForecast" and "HOT FORECAST") or "DOT FORECAST"
+        _, h = W:SectionHeader(parent, title, y); y = y - h
+    end
+    local fcRow
+    fcRow, h = W:DualRow(parent, y, cfgs[1], cfgs[2] or EllesmereUI.BlankRowCfg());  y = y - h
+    for i = 1, #cfgs do
+        local key, d = keys[i], dflts[i]
+        local rgn = i == 1 and fcRow._leftRegion or fcRow._rightRegion
+        if acc.ApplySupport then acc.ApplySupport(rgn, key, (not EllesmereUI._prebuilding) and tips[i] or nil) end
+        -- No swatch where the frame has no such forecast.
+        if not EllesmereUI._prebuilding and (not acc.Supports or acc.Supports(key)) then
+            local colorKey = key .. "Color"
+            local swatch = EllesmereUI.BuildColorSwatch(
+                rgn, fcRow:GetFrameLevel() + 3,
+                function()
+                    local c = acc.Get(colorKey) or d
+                    return c.r or d.r, c.g or d.g, c.b or d.b, c.a or d.a
+                end,
+                function(r, g, b, a) acc.Set(colorKey, { r=r, g=g, b=b, a=a }) end, true, 20)
+            swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
+            rgn._lastInline = swatch
+            local function UpdateVis()
+                swatch:SetAlpha(On(key) and 1 or 0.3)
+            end
+            RegisterWidgetRefresh(UpdateVis)
+            UpdateVis()
+        end
+    end
+    return y
+end
+
 function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
     local env = ns._UFO_OptEnv
     local GROUP_UNIT_ORDER, RegisterWidgetRefresh, ReloadAndUpdate, SHORT_LABELS = env.GROUP_UNIT_ORDER, env.RegisterWidgetRefresh, env.ReloadAndUpdate, env.SHORT_LABELS
@@ -4076,57 +4134,10 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
     SApplySupport(overhealRow._leftRegion, "healPredOverheal")
     SApplySupport(overhealRow._rightRegion, "healPredTexture")
 
-    -- HoT and DoT Forecast toggles with inline stripe colors, for the ones
-    -- this character supports.
-    do
-        local HF, DF = EllesmereUI.HotForecast, EllesmereUI.DotForecast
-        local cfgs, keys, dflts, tips = {}, {}, {}, {}
-        if HF and HF.Supported() then
-            cfgs[#cfgs + 1] = { type="toggle", text="HoT Forecast",
-                  tooltip="Stripes the healing your own heal-over-time spells have yet to do, after incoming heals. It follows your casts, so a HoT dispelled or removed early still shows until it would have ended.",
-                  getValue=function() return SValSupported("hotForecast", false) == true end,
-                  setValue=function(v) SSetSupported("hotForecast", v); EllesmereUI:RefreshPage() end }
-            keys[#cfgs], dflts[#cfgs] = "hotForecast", HF.DEFAULT_COLOR
-        end
-        if DF and DF.Supported() then
-            cfgs[#cfgs + 1] = { type="toggle", text="DoT Forecast",
-                  tooltip="Stripes the part of an enemy's health that your own damage-over-time spells have yet to deal. It follows your casts and waits for the debuff to land, so a miss, dodge or parry shows nothing; a DoT removed early still shows until it would have ended.",
-                  getValue=function() return SValSupported("dotForecast", false) == true end,
-                  setValue=function(v) SSetSupported("dotForecast", v); EllesmereUI:RefreshPage() end }
-            keys[#cfgs], dflts[#cfgs] = "dotForecast", DF.DEFAULT_COLOR
-            tips[#cfgs] = "The DoT Forecast is available for the Target and Focus frames."
-        end
-        if #cfgs > 0 then
-            local fcRow
-            fcRow, h = W:DualRow(parent, y, cfgs[1], cfgs[2] or EllesmereUI.BlankRowCfg());  y = y - h
-            for i = 1, #cfgs do
-                local key, d = keys[i], dflts[i]
-                local rgn = i == 1 and fcRow._leftRegion or fcRow._rightRegion
-                SApplySupport(rgn, key, (not EllesmereUI._prebuilding) and tips[i] or nil)
-                -- No swatch where the frame has no such forecast.
-                if not EllesmereUI._prebuilding and ctx.SVisible(key) then
-                    local colorKey = key .. "Color"
-                    local swatch = EllesmereUI.BuildColorSwatch(
-                        rgn, fcRow:GetFrameLevel() + 3,
-                        function()
-                            local c = SGetSupported(colorKey) or d
-                            return c.r or d.r, c.g or d.g, c.b or d.b, c.a or d.a
-                        end,
-                        function(r, g, b, a)
-                            UNIT_DB_MAP[optState.selectedUnit]()[colorKey] = { r=r, g=g, b=b, a=a }
-                            ReloadAndUpdate()
-                        end, true, 20)
-                    swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-                    rgn._lastInline = swatch
-                    local function UpdateVis()
-                        swatch:SetAlpha(SValSupported(key, false) == true and 1 or 0.3)
-                    end
-                    RegisterWidgetRefresh(UpdateVis)
-                    UpdateVis()
-                end
-            end
-        end
-    end
+    y = ns.UFO_BuildForecastRow(W, parent, y, {
+        Get = SGetSupported, Set = SSetSupported,
+        Supports = ctx.SVisible, ApplySupport = SApplySupport,
+    })
 
     _, h = W:Spacer(parent, y, 20); y = y - h
     end -- _supportsAbsorbs

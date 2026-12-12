@@ -2,16 +2,14 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_UnitFrames_HotForecast.lua
 --
---  HoT Forecast on the player, target and focus frames (WoW Forever druids
---  and priests on English clients; opt-in per unit, s.hotForecast): stripes the
---  healing the player's own HoTs have yet to do (EllesmereUI_HotForecast.lua
---  tracks them) in missing health, past the heal prediction (from the health
---  edge while that is off; UF_AnchorHotBar). The bar shares the prediction
---  segments' parent and masks (UF_SeatHotBar), so the same clip trims
---  overhealing.
---  Cost: off builds nothing and registers nothing. On, the tracker repaints a
---  frame at each of its HoT ticks, and the target and focus frames when
---  their unit changes.
+--  HoT Forecast on the player, target, focus, target of target and focus
+--  target frames (WoW Forever druids and priests on English clients; opt-in
+--  per unit, s.hotForecast): stripes the healing the player's own HoTs have
+--  yet to do (EllesmereUI_HotForecast.lua tracks them) in missing health,
+--  past the heal prediction (from the health edge while that is off;
+--  UF_AnchorHotBar). The bar shares the prediction segments' parent and masks
+--  (UF_SeatHotBar), so the same clip trims overhealing.
+--  Cost: off builds nothing and registers nothing.
 -------------------------------------------------------------------------------
 local _, ns = ...
 local HF = EllesmereUI.HotForecast
@@ -21,11 +19,9 @@ local UnitHealthMax = UnitHealthMax
 local PlainGUID, IsDead = HF.PlainGUID, HF.IsDead
 local pairs, next = pairs, next
 
-ns.UF_HOT_UNITS = { player = true, target = true, focus = true }
-local CHANGE_EVENTS = { target = "PLAYER_TARGET_CHANGED", focus = "PLAYER_FOCUS_CHANGED" }
+ns.UF_HOT_UNITS = { player = true, target = true, focus = true, targettarget = true, focustarget = true }
 
-local active = {}                       -- [unit] = frame with the forecast on
-local eventFrame = CreateFrame("Frame")  -- CHANGE_EVENTS of the frames that have it on
+local active = {}  -- [unitKey] = frame with the forecast on
 
 local function BuildBar(ab)
     local bar = CreateFrame("StatusBar", nil, ab._missClip)
@@ -43,20 +39,17 @@ local function BuildBar(ab)
 end
 
 local function HideBar(bar)
-    if not bar._vis then return end
+    if not (bar and bar._vis) then return end
     bar._vis = nil
     bar:Hide()
 end
 
--- Value, then show, then the stripes seat past the heal prediction's fill
--- (UF_PaintHealPred re-seats them after each prediction value). A dead
--- unit's HoTs are dropped.
-local function Paint(unit)
-    local frame = active[unit]
-    if not frame then return end
-    local ab = frame.HealthPrediction.damageAbsorb
+-- Value, show, then anchor (UF_PaintHealPred re-anchors after its values).
+local function Paint(frame, unit)
+    local ab = ns.UF_ForecastHost(frame)
+    if not (ab and ab._hotOn) then return end
     local bar = ab._hot
-    local guid = PlainGUID(unit)
+    local guid = unit and PlainGUID(unit)
     local amount = guid and HF.Remaining(guid) or 0
     if amount > 0 and IsDead(unit) then
         HideBar(bar)
@@ -77,30 +70,15 @@ local function Paint(unit)
     end
     ns.UF_AnchorHotBar(ab)
 end
+ns.Engine.SetPainter("hotfc", Paint)
 
--- The tracker's consumer: guids nil repaints both frames.
+-- Tracker consumer; guids nil repaints every frame.
 local function Repaint(guids)
-    for unit in pairs(active) do
-        if guids == nil then
-            Paint(unit)
-        else
-            local g = PlainGUID(unit)
-            if g and guids[g] then Paint(unit) end
-        end
-    end
-end
-
-eventFrame:SetScript("OnEvent", function(_, event)
-    Paint(event == "PLAYER_FOCUS_CHANGED" and "focus" or "target")
-end)
-
-local function Sync()
-    HF.SetConsumer("unitframes", next(active) and Repaint or nil)
-    for unit, event in pairs(CHANGE_EVENTS) do
-        if active[unit] then
-            eventFrame:RegisterEvent(event)
-        else
-            eventFrame:UnregisterEvent(event)
+    for _, frame in pairs(active) do
+        local unit = frame._euiUnit
+        if unit and frame:IsShown() then
+            local g = guids and PlainGUID(unit)
+            if guids == nil or (g and guids[g]) then Paint(frame, unit) end
         end
     end
 end
@@ -108,24 +86,28 @@ end
 --- Style pass + tracker sync for one frame (unitKey = its settings key);
 --- runs at spawn and on every settings reload, beside UF_HealPredApply.
 function ns.UF_HotApply(frame, unitKey, s)
-    local hpe = frame.HealthPrediction
-    local ab = hpe and hpe.damageAbsorb
-    if not (ab and ab._missClip) then return end
     local on = ns.UF_HOT_UNITS[unitKey] and s and s.hotForecast == true and HF.Supported()
+    local ab
+    if on then ab = ns.UF_BuildForecastHost(frame, s) else ab = ns.UF_ForecastHost(frame) end
+    if not (ab and ab._missClip) then return end
     if not on then
-        if active[unitKey] then
-            active[unitKey] = nil
+        if ab._hotOn then
+            ab._hotOn = nil
             HideBar(ab._hot)
-            Sync()
+            active[unitKey] = nil
+            ns.Engine.SetChannelOn(frame, "hotfc", false)
+            HF.SetConsumer("unitframes", next(active) and Repaint or nil)
         end
         return
     end
     local bar = ab._hot or BuildBar(ab)
     local c, d = s.hotForecastColor or HF.DEFAULT_COLOR, HF.DEFAULT_COLOR
     bar:SetStatusBarColor(c.r or d.r, c.g or d.g, c.b or d.b, c.a or d.a)
+    ab._hotOn = true
     active[unitKey] = frame
     ns.UF_SeatHotBar(ab)
     ns.UF_AnchorHealPred(ab)
-    Sync()
-    Paint(unitKey)
+    ns.Engine.SetChannelOn(frame, "hotfc", true)
+    HF.SetConsumer("unitframes", Repaint)
+    if frame:IsShown() and frame._euiUnit then Paint(frame, frame._euiUnit) end
 end
