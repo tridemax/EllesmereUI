@@ -16,7 +16,7 @@ local HF = EllesmereUI.HotForecast
 if not HF then return end
 
 local UnitHealthMax = UnitHealthMax
-local PlainGUID, IsDead = HF.PlainGUID, HF.IsDead
+local UnitKey, IsDead = HF.UnitKey, HF.IsDead
 local pairs, next = pairs, next
 
 ns.UF_HOT_UNITS = { player = true, target = true, focus = true, targettarget = true, focustarget = true }
@@ -49,7 +49,7 @@ local function Paint(frame, unit)
     local ab = ns.UF_ForecastHost(frame)
     if not (ab and ab._hotOn) then return end
     local bar = ab._hot
-    local guid = unit and PlainGUID(unit)
+    local guid = unit and UnitKey(unit)
     local amount = guid and HF.Remaining(guid) or 0
     if amount > 0 and IsDead(unit) then
         HideBar(bar)
@@ -77,7 +77,7 @@ local function Repaint(guids)
     for _, frame in pairs(active) do
         local unit = frame._euiUnit
         if unit and frame:IsShown() then
-            local g = guids and PlainGUID(unit)
+            local g = guids and UnitKey(unit)
             if guids == nil or (g and guids[g]) then Paint(frame, unit) end
         end
     end

@@ -13,7 +13,7 @@ local DF = EllesmereUI.DotForecast
 if not DF then return end
 
 local UnitHealthMax = UnitHealthMax
-local PlainGUID, IsDead = DF.PlainGUID, DF.IsDead
+local UnitKey, IsDead = DF.UnitKey, DF.IsDead
 local pairs, next, pcall = pairs, next, pcall
 
 local DOT_UNITS = { target = true, focus = true, targettarget = true, focustarget = true }
@@ -119,7 +119,7 @@ local function Paint(frame, unit)
     if not (ab and ab._dotOn) then return end
     local bar, cb = ab._dot, ab._dotCombo
     if not (bar._vis or cb._vis or DF.Any()) then return end
-    local guid = unit and PlainGUID(unit)
+    local guid = unit and UnitKey(unit)
     local plain, secret, hasSecret = 0, nil, false
     if guid then plain, secret, hasSecret = DF.Remaining(guid) end
     if (plain > 0 or hasSecret) and IsDead(unit) then
@@ -149,7 +149,7 @@ local function Repaint(guids)
     for _, frame in pairs(active) do
         local unit = frame._euiUnit
         if unit and frame:IsShown() then
-            local g = guids and PlainGUID(unit)
+            local g = guids and UnitKey(unit)
             if guids == nil or (g and guids[g]) then Paint(frame, unit) end
         end
     end

@@ -238,6 +238,33 @@ local function SelfUnit(raid)
     return nil
 end
 
+local function SameName(unit, first, surname)
+    local f, s = UnitName(unit)
+    if IsSecret(f) or IsSecret(s) then return false end
+    return f == first and s == surname
+end
+
+local lastMate  -- the group token UnitKey last matched by name
+
+--- unit's GUID; where the client hides it but not the name (PvP matches),
+--- the GUID of the group member of that name. nil otherwise.
+function HF.UnitKey(unit)
+    local g = PlainGUID(unit)
+    if g then return g end
+    local first, surname = UnitName(unit)
+    if IsSecret(first) or IsSecret(surname) or first == nil then return nil end
+    if lastMate and SameName(lastMate, first, surname) then return PlainGUID(lastMate) end
+    local units, n = GroupUnits(IsInRaid())
+    for i = 0, n do
+        local mate = i == 0 and "player" or units[i]
+        if SameName(mate, first, surname) then
+            lastMate = mate
+            return PlainGUID(mate)
+        end
+    end
+    return nil
+end
+
 -- The unit SENT names: a group member, a friendly OUTSIDE_UNITS entry, or the
 -- player (auto self-cast) for one the player cannot assist. false for any
 -- other readable name, nil for an unreadable one.

@@ -6,7 +6,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  player's DoTs have yet to deal, per GUID, scheduled from the player's casts
 --  and live spell descriptions. Tracks only while a consumer is set. A cast
 --  counts once its victim's auras change, heard on the target or focus, or on
---  the nameplate or boss token of their targets.
+--  the nameplate or boss token of their targets. A target or focus whose GUID
+--  the client hides (PvP matches) keeps its DoTs until that unit changes.
 --  Exception to "no wall-clock timers as logic gates": Forever hides enemy
 --  health, auras and the combat log, so ticks, landing and expiry are timed.
 -------------------------------------------------------------------------------
@@ -52,6 +53,7 @@ local WATCH_TIME = 3
 -- Foes SENT can name, checked in this order; the last two have no unit events.
 local FOE_UNITS = { "target", "focus", "targettarget", "focustarget" }
 local UNHEARD = { targettarget = true, focustarget = true }
+local CHANGED = { PLAYER_TARGET_CHANGED = "target", PLAYER_FOCUS_CHANGED = "focus" }
 local FOE_TOKENS = {}  -- nameplate1..40, boss1..5
 for i = 1, 40 do FOE_TOKENS[i] = "nameplate" .. i end
 for i = 1, 5 do FOE_TOKENS[40 + i] = "boss" .. i end
@@ -65,7 +67,9 @@ local pending         -- DoT cast between SENT and SUCCEEDED
 local comboCurves = {}  -- [ticks left] = step curve
 local waiting = {}    -- casts not yet seen landing, oldest first
 local lastAt = {}     -- [unit] = last aura change on a foe token
-local lastGuid = {}   -- and that unit's GUID then
+local lastGuid = {}   -- and that unit's key then
+local standIn = {}    -- [target or focus] = key of the foe there whose GUID is hidden
+local standIns = 0
 local watched = {}    -- [nameplate or boss token] = when its watch ends
 local epoch = 0       -- bumped on every start and stop; older timers stand down
 local castFrame = CreateFrame("Frame")  -- events only while a consumer is set
@@ -191,9 +195,31 @@ local function Settle(foes, def, rec)
     end)
 end
 
-local function FoeGUID(unit)
+-- A foe's GUID; for a target or focus whose GUID is hidden, a stand-in
+-- that Retire ends. Records and frames key on this.
+local function FoeKey(unit)
     if not (UnitExists(unit) and UnitCanAttack("player", unit)) then return nil end
-    return PlainGUID(unit)
+    local guid = PlainGUID(unit)
+    if guid or (unit ~= "target" and unit ~= "focus") then return guid end
+    local key = standIn[unit]
+    if not key then
+        standIns = standIns + 1
+        key = unit .. "#" .. standIns
+        standIn[unit] = key
+    end
+    return key
+end
+DF.UnitKey = FoeKey
+
+-- A new unit at target or focus: its stand-in and that one's DoTs go.
+local function Retire(unit)
+    local key = standIn[unit]
+    if not key then return end
+    standIn[unit] = nil
+    if not records[key] then return end
+    records[key] = nil
+    -- Everything: the frame that showed key already reads a new one.
+    for _, fn in pairs(consumers) do fn(nil) end
 end
 
 -- The lists are secret in combat; their presence is not.
@@ -201,7 +227,7 @@ local function OnAura(unit, info)
     if IsSecret(info) or type(info) ~= "table" then return end
     local added, updated = info.addedAuras, info.updatedAuraInstanceIDs
     if not (IsSecret(added) or added ~= nil or IsSecret(updated) or updated ~= nil) then return end
-    local guid = FoeGUID(unit)
+    local guid = FoeKey(unit)
     if not guid then return end
     lastAt[unit], lastGuid[unit] = GetTime(), guid
     local i = 1
@@ -249,7 +275,7 @@ local function SentFoes(sentName)
     local foes, unsure
     for i = 1, #FOE_UNITS do
         local unit = FOE_UNITS[i]
-        local guid = FoeGUID(unit)
+        local guid = FoeKey(unit)
         if guid then
             local fits = true
             if readable then fits = NameIs(unit, sentName) end
@@ -416,8 +442,10 @@ castFrame:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
         OnAura(a1, a2)               -- unit, updateInfo
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         OnSucceeded(a2)              -- unit, castGUID, spellID
-    else
+    elseif event == "UNIT_SPELLCAST_SENT" then
         OnSent(a2, a3, a4)           -- unit, target name, castGUID, spellID
+    else
+        Retire(CHANGED[event])
     end
 end)
 
@@ -432,6 +460,7 @@ local function Reset()
     wipe(lastGuid)
     wipe(watched)
     watchFrame:UnregisterAllEvents()
+    wipe(standIn)
     wipe(records)
 end
 
@@ -447,6 +476,7 @@ function DF.SetConsumer(key, fn)
         castFrame:RegisterUnitEvent("UNIT_SPELLCAST_SENT", "player")
         castFrame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
         castFrame:RegisterUnitEvent("UNIT_AURA", "target", "focus")
+        for event in pairs(CHANGED) do castFrame:RegisterEvent(event) end
     else
         castFrame:UnregisterAllEvents()
     end
