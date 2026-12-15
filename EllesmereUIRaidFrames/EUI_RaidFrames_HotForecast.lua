@@ -2,11 +2,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_RaidFrames_HotForecast.lua
 --
---  HoT Forecast on the raid and party frames (WoW Forever druids and priests
---  on English clients, default off): stripes the healing the player's own
---  HoTs have yet to do (EllesmereUI_HotForecast.lua tracks them) in missing
---  health, past the heal prediction (from the health edge while that is
---  hidden). The bar (EUI_RaidFrames_Absorb.lua) sits in the heal prediction's
+--  HoT Forecast on the raid and party frames (WoW Forever druids, priests and
+--  shamans on English clients, default off): stripes the healing the player's
+--  own HoTs have yet to do (EllesmereUI_HotForecast.lua tracks them) in
+--  missing health, past the heal prediction (from the health edge while that
+--  is hidden). The bar (EUI_RaidFrames_Absorb.lua) sits in the heal prediction's
 --  clip frame, which trims overhealing, so no math touches the hidden health.
 -------------------------------------------------------------------------------
 local _, ns = ...

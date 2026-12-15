@@ -2,9 +2,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EllesmereUI_HotForecast.lua
 --
---  HoT Forecast tracker (WoW Forever druids and priests on English clients):
---  the healing the player's own HoTs have yet to do, per GUID, for the Raid
---  Frames and Unit Frames to draw. Runs only while a consumer is registered.
+--  HoT Forecast tracker (WoW Forever druids, priests and shamans on English
+--  clients): the healing the player's own HoTs have yet to do, per GUID, for
+--  the Raid Frames and Unit Frames to draw. Runs only while a consumer is
+--  registered.
 --
 --  Forever hides health and, in combat, every aura, so HoTs are tracked from
 --  the player's own casts: the live description gives the amount (healing
@@ -50,6 +51,10 @@ local HOTS = {
     },
     PRIEST = {
         ["Renew"] = { period = 3 },
+    },
+    SHAMAN = {
+        -- Heals over time only: Blizzard removed its direct heal.
+        ["Riptide"] = { period = 3 },
     },
 }
 local LOCALES = { enUS = true, enGB = true }

@@ -3,9 +3,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  EUI_UnitFrames_HotForecast.lua
 --
 --  HoT Forecast on the player, target, focus, target of target and focus
---  target frames (WoW Forever druids and priests on English clients; opt-in
---  per unit, s.hotForecast): stripes the healing the player's own HoTs have
---  yet to do (EllesmereUI_HotForecast.lua tracks them) in missing health,
+--  target frames (WoW Forever druids, priests and shamans on English clients;
+--  opt-in per unit, s.hotForecast): stripes the healing the player's own HoTs
+--  have yet to do (EllesmereUI_HotForecast.lua tracks them) in missing health,
 --  past the heal prediction (from the health edge while that is off;
 --  UF_AnchorHotBar). The bar shares the prediction segments' parent and masks
 --  (UF_SeatHotBar), so the same clip trims overhealing.

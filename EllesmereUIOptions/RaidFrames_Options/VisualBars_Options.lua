@@ -760,9 +760,9 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
         })
     end
 
-    -- HoT Forecast (WoW Forever druids and priests on English clients), the
-    -- section's last row, with its stripe color inline. One setting for raid
-    -- and party frames (not in the party Health Bar section).
+    -- HoT Forecast (WoW Forever druids, priests and shamans on English
+    -- clients), the section's last row, with its stripe color inline. One
+    -- setting for raid and party frames (not in the party Health Bar section).
     if EllesmereUI.HotForecast and EllesmereUI.HotForecast.Supported() then
         local hotRow
         hotRow, h = W:DualRow(parent, y,
