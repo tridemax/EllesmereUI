@@ -566,8 +566,9 @@ local function BuildGeneralPage(pageName, parent, yOffset)
     -- of Blood Plague (Blood Death Knight only), Show Sunder Armor (WoW Forever
     -- warriors only) and DoT Damage Forecast (WoW Forever druids on English
     -- clients) are not built at all for anyone else -- each only affects that
-    -- class's spells.
-    local classCfg, forecastRow
+    -- class's spells. Damage Prediction (WoW Forever druids, shamans and mages
+    -- on English clients) takes the class slot when it is free, else row 8.
+    local classCfg, forecastRow, predictionCfg
     do
         local _, classFile = UnitClass("player")
         local specIdx = C_SpecializationInfo.GetSpecialization()
@@ -602,7 +603,22 @@ local function BuildGeneralPage(pageName, parent, yOffset)
                     if rl then for i = 1, #rl do rl[i]() end end
                   end }
         end
+        local DP = EllesmereUI.IS_FOREVER and EllesmereUI.DamagePrediction
+        if DP and DP.Supported() then
+            predictionCfg = { type="toggle", text="Damage Prediction",
+                  tooltip="Shows the average damage of the " .. (DP.SpellList() or "spell") .. " you are casting as a segment of the enemy's health, from the moment you cast it until it lands. A miss still shows for a moment after the cast ends.",
+                  getValue=function() return DBVal("damagePrediction") == true end,
+                  setValue=function(v)
+                    DB().damagePrediction = v
+                    if ns.DP_Apply then ns.DP_Apply() end
+                    -- The inline color swatch greys with the toggle.
+                    local rl = EllesmereUI._widgetRefreshList
+                    if rl then for i = 1, #rl do rl[i]() end end
+                  end }
+        end
     end
+    -- No other class option: Damage Prediction takes its slot in row 7.
+    local predictionInline = predictionCfg ~= nil and classCfg == nil
     local petsCfg =
         { type="toggle", text="Show Enemy Pet Nameplates",
           getValue=function() return DBVal("showEnemyPets") == true end,
@@ -613,36 +629,52 @@ local function BuildGeneralPage(pageName, parent, yOffset)
     -- (also found by the section name it is known under)
     SearchWords(petsCfg.text, SECTION_MISC, "OTHER NAMEPLATES")
     local classRow
-    classRow, h = W:DualRow(parent, y, petsCfg, classCfg or EllesmereUI.BlankRowCfg());  y = y - h
+    classRow, h = W:DualRow(parent, y, petsCfg, classCfg or predictionCfg or EllesmereUI.BlankRowCfg());  y = y - h
 
-    -- Inline stripe color on DoT Damage Forecast; greys out while it is off.
+    -- Inline color on a forecast toggle (key, its color at key .. "Color");
+    -- greys out while it is off. apply: the module's settings pass.
+    local function ForecastSwatch(row, rgn, key, tip, apply)
+        local ctrl = rgn and rgn._control
+        if not (ctrl and EllesmereUI.BuildColorSwatch) then return end
+        local colorKey = key .. "Color"
+        local function off() return DBVal(key) ~= true end
+        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
+            rgn, row:GetFrameLevel() + 3,
+            function()
+                local c, d = DBVal(colorKey) or defaults[colorKey], defaults[colorKey]
+                return c.r or d.r, c.g or d.g, c.b or d.b, c.a or d.a
+            end,
+            function(r, g, b, a)
+                DB()[colorKey] = { r = r, g = g, b = b, a = a }
+                if apply then apply() end
+            end, true, 20)
+        PP.Point(swatch, "RIGHT", ctrl, "LEFT", -12, 0)
+        rgn._lastInline = swatch
+        swatch:SetScript("OnEnter", function(s) EllesmereUI.ShowWidgetTooltip(s, tip) end)
+        swatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+        EllesmereUI.RegisterWidgetRefresh(function()
+            local o = off()
+            swatch:SetAlpha(o and 0.15 or 1)
+            swatch:EnableMouse(not o)
+            updateSwatch()
+        end)
+        swatch:SetAlpha(off() and 0.15 or 1)
+        swatch:EnableMouse(not off())
+    end
+
     if forecastRow and not EllesmereUI._prebuilding then
-        local rightRgn = classRow._rightRegion
-        local ctrl = rightRgn and rightRgn._control
-        if ctrl and EllesmereUI.BuildColorSwatch then
-            local function forecastOff() return DBVal("dotForecast") ~= true end
-            local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
-                rightRgn, classRow:GetFrameLevel() + 3,
-                function()
-                    local c, d = DBVal("dotForecastColor") or defaults.dotForecastColor, defaults.dotForecastColor
-                    return c.r or d.r, c.g or d.g, c.b or d.b, c.a or d.a
-                end,
-                function(r, g, b, a)
-                    DB().dotForecastColor = { r = r, g = g, b = b, a = a }
-                    if ns.DF_Apply then ns.DF_Apply() end
-                end, true, 20)
-            PP.Point(swatch, "RIGHT", ctrl, "LEFT", -12, 0)
-            rightRgn._lastInline = swatch
-            swatch:SetScript("OnEnter", function(s) EllesmereUI.ShowWidgetTooltip(s, "Stripe Color") end)
-            swatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            EllesmereUI.RegisterWidgetRefresh(function()
-                local off = forecastOff()
-                swatch:SetAlpha(off and 0.15 or 1)
-                swatch:EnableMouse(not off)
-                updateSwatch()
-            end)
-            swatch:SetAlpha(forecastOff() and 0.15 or 1)
-            swatch:EnableMouse(not forecastOff())
+        ForecastSwatch(classRow, classRow._rightRegion, "dotForecast", "Stripe Color", ns.DF_Apply)
+    elseif predictionInline and not EllesmereUI._prebuilding then
+        ForecastSwatch(classRow, classRow._rightRegion, "damagePrediction", "Color", ns.DP_Apply)
+    end
+
+    -- Row 8: Damage Prediction | (empty), the section's last row, when the
+    -- class slot is taken.
+    if predictionCfg and not predictionInline then
+        local predictionRow
+        predictionRow, h = W:DualRow(parent, y, predictionCfg, EllesmereUI.BlankRowCfg());  y = y - h
+        if not EllesmereUI._prebuilding then
+            ForecastSwatch(predictionRow, predictionRow._leftRegion, "damagePrediction", "Color", ns.DP_Apply)
         end
     end
 

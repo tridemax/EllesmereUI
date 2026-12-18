@@ -185,7 +185,9 @@ function NameplateFrame:UpdateHealthValues(ease)
     end
     end -- lean-gate else (full absorb path)
 
-    -- DoT Forecast: after the health value, as it anchors to the fill.
+    -- Damage Prediction, then the DoT Forecast that starts past it: after
+    -- the health value, as both anchor to the fill.
+    if ns._dpOn then ns.DP_Paint(self, maxHealth) end
     if ns._dfOn then ns.DF_Paint(self, maxHealth) end
 
     -- Hash line positioning (target only). PERF: uses cached _isTarget, not UnitIsUnit per tick.

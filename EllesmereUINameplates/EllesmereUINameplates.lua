@@ -512,6 +512,8 @@ local defaults = {
     showSunderArmor = false,  -- Extras (Forever warriors only): Sunder Armor from any warrior on enemy plates
     dotForecast = false,  -- Extras (Forever druids only): stripes the damage your DoTs have yet to deal
     dotForecastColor = { r = 1, g = 1, b = 1, a = 0.55 },
+    damagePrediction = false,  -- Extras (Forever druids, shamans and mages): the nuke on its way, as a segment of health
+    damagePredictionColor = { r = 1, g = 0.2, b = 0.2, a = 0.75 },
     dispelGlow = false,
     dispelGlowStyle = 2,
     -- Swatch display only: the getter returns nil while the user has never

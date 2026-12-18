@@ -3301,12 +3301,13 @@ function ns.UFO_BuildClassResourceSection(parent, y, ctx)
     return y, sharedClassResHeader, sharedClassResRow
 end
 
---- HoT and DoT Forecast toggles with stripe colors, for the ones this
---- character supports (y unchanged for none). acc: Get(key), Set(key, value),
---- and on a shared page Supports(key) and ApplySupport(region, key, tip).
+--- HoT and DoT Forecast and Damage Prediction toggles with their colors, for
+--- the ones this character supports (y unchanged for none), two to a row.
+--- acc: Get(key), Set(key, value), and on a shared page Supports(key) and
+--- ApplySupport(region, key, tip).
 function ns.UFO_BuildForecastRow(W, parent, y, acc, withHeader)
     local RegisterWidgetRefresh = ns._UFO_OptEnv.RegisterWidgetRefresh
-    local HF, DF = EllesmereUI.HotForecast, EllesmereUI.DotForecast
+    local HF, DF, DP = EllesmereUI.HotForecast, EllesmereUI.DotForecast, EllesmereUI.DamagePrediction
     local cfgs, keys, dflts, tips = {}, {}, {}, {}
     local function On(key) return acc.Get(key) == true end
     if HF and HF.Supported() then
@@ -3324,36 +3325,48 @@ function ns.UFO_BuildForecastRow(W, parent, y, acc, withHeader)
         keys[#cfgs], dflts[#cfgs] = "dotForecast", DF.DEFAULT_COLOR
         tips[#cfgs] = "The DoT Forecast is available for the Target, Focus, Target of Target and Focus Target frames."
     end
+    if DP and DP.Supported() then
+        cfgs[#cfgs + 1] = { type="toggle", text="Damage Prediction",
+              tooltip="Shows the average damage of the " .. (DP.SpellList() or "spell") .. " you are casting as a segment of the enemy's health, from the moment you cast it until it lands. A miss still shows for a moment after the cast ends.",
+              getValue=function() return On("damagePrediction") end,
+              setValue=function(v) acc.Set("damagePrediction", v); EllesmereUI:RefreshPage() end }
+        keys[#cfgs], dflts[#cfgs] = "damagePrediction", DP.DEFAULT_COLOR
+        tips[#cfgs] = "Damage Prediction is available for the Target, Focus, Target of Target and Focus Target frames."
+    end
     if #cfgs == 0 then return y end
     local _, h
     if withHeader then
-        local title = (#cfgs == 2 and "HOT AND DOT FORECAST")
-            or (keys[1] == "hotForecast" and "HOT FORECAST") or "DOT FORECAST"
+        local TITLES = { hotForecast = "HOT FORECAST", dotForecast = "DOT FORECAST", damagePrediction = "DAMAGE PREDICTION" }
+        local title = (#cfgs == 1 and TITLES[keys[1]])
+            or (#cfgs == 2 and keys[1] == "hotForecast" and keys[2] == "dotForecast" and "HOT AND DOT FORECAST")
+            or "FORECASTS"
         _, h = W:SectionHeader(parent, title, y); y = y - h
     end
-    local fcRow
-    fcRow, h = W:DualRow(parent, y, cfgs[1], cfgs[2] or EllesmereUI.BlankRowCfg());  y = y - h
-    for i = 1, #cfgs do
-        local key, d = keys[i], dflts[i]
-        local rgn = i == 1 and fcRow._leftRegion or fcRow._rightRegion
-        if acc.ApplySupport then acc.ApplySupport(rgn, key, (not EllesmereUI._prebuilding) and tips[i] or nil) end
-        -- No swatch where the frame has no such forecast.
-        if not EllesmereUI._prebuilding and (not acc.Supports or acc.Supports(key)) then
-            local colorKey = key .. "Color"
-            local swatch = EllesmereUI.BuildColorSwatch(
-                rgn, fcRow:GetFrameLevel() + 3,
-                function()
-                    local c = acc.Get(colorKey) or d
-                    return c.r or d.r, c.g or d.g, c.b or d.b, c.a or d.a
-                end,
-                function(r, g, b, a) acc.Set(colorKey, { r=r, g=g, b=b, a=a }) end, true, 20)
-            swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-            rgn._lastInline = swatch
-            local function UpdateVis()
-                swatch:SetAlpha(On(key) and 1 or 0.3)
+    for first = 1, #cfgs, 2 do
+        local fcRow
+        fcRow, h = W:DualRow(parent, y, cfgs[first], cfgs[first + 1] or EllesmereUI.BlankRowCfg());  y = y - h
+        for i = first, math.min(first + 1, #cfgs) do
+            local key, d = keys[i], dflts[i]
+            local rgn = i == first and fcRow._leftRegion or fcRow._rightRegion
+            if acc.ApplySupport then acc.ApplySupport(rgn, key, (not EllesmereUI._prebuilding) and tips[i] or nil) end
+            -- No swatch where the frame has no such forecast.
+            if not EllesmereUI._prebuilding and (not acc.Supports or acc.Supports(key)) then
+                local colorKey = key .. "Color"
+                local swatch = EllesmereUI.BuildColorSwatch(
+                    rgn, fcRow:GetFrameLevel() + 3,
+                    function()
+                        local c = acc.Get(colorKey) or d
+                        return c.r or d.r, c.g or d.g, c.b or d.b, c.a or d.a
+                    end,
+                    function(r, g, b, a) acc.Set(colorKey, { r=r, g=g, b=b, a=a }) end, true, 20)
+                swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
+                rgn._lastInline = swatch
+                local function UpdateVis()
+                    swatch:SetAlpha(On(key) and 1 or 0.3)
+                end
+                RegisterWidgetRefresh(UpdateVis)
+                UpdateVis()
             end
-            RegisterWidgetRefresh(UpdateVis)
-            UpdateVis()
         end
     end
     return y

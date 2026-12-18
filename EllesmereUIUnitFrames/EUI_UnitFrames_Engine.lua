@@ -113,6 +113,8 @@ local CHANNEL_EVENTS = {
 -- the full paint on its own events.
 -- dotfc = the DoT Forecast stripes: a DoT tick lands as a health change.
 -- hotfc = the HoT Forecast stripes: identity repaints only (the tracker paints ticks).
+-- dmgpred = the Damage Prediction segment: the tracker paints casts and
+-- landings; the tot/fot poll paints a channel no unit hears.
 local BORDER_COLOR_EVENTS = { "UNIT_FACTION", "UNIT_FLAGS", "UNIT_NAME_UPDATE", "UNIT_PORTRAIT_UPDATE", "UNIT_MODEL_CHANGED" }
 local OPTIN_EVENTS = {
     healpred = { "UNIT_HEAL_PREDICTION", "UNIT_MAXHEALTH",
@@ -120,6 +122,7 @@ local OPTIN_EVENTS = {
     absglow  = { "UNIT_HEALTH" },
     dotfc    = { "UNIT_HEALTH", "UNIT_MAXHEALTH" },
     hotfc    = {},
+    dmgpred  = { "UNIT_MAXHEALTH" },
     maxhp    = { "UNIT_MAX_HEALTH_MODIFIERS_CHANGED", "UNIT_MAXHEALTH" },
     powerval = { "UNIT_POWER_FREQUENT" },
     bordercolor = BORDER_COLOR_EVENTS,
@@ -127,7 +130,7 @@ local OPTIN_EVENTS = {
     textclassification = { "UNIT_CLASSIFICATION_CHANGED" },
 }
 -- Opt-in channels the tot/fot poll tick paints (no unit events reach those frames).
-local POLL_OPTIN = { dotfc = true }
+local POLL_OPTIN = { dotfc = true, dmgpred = true }
 
 -- Events consumed by the castbar channel; routed raw (event identity matters
 -- to the painter), never deduped -- a STOP and a START in one frame are both

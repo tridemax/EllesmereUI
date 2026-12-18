@@ -999,6 +999,7 @@ function ns.RefreshAllSettings()
     if ns.RangeText_Apply then ns.RangeText_Apply() end
     if ns.ApplyClassPowerSetting then ns.ApplyClassPowerSetting() end
     if ns.DF_Apply then ns.DF_Apply() end
+    if ns.DP_Apply then ns.DP_Apply() end
     -- The click area follows the new profile's bar heights (deferred in combat).
     ns.RefreshHitboxSize()
     if ns.DebuffColors_Refresh then ns.DebuffColors_Refresh() end

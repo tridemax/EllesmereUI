@@ -3,28 +3,30 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  EllesmereUI_DotForecast.lua
 --
 --  DoT Forecast tracker (WoW Forever druids, English clients): the damage the
---  player's DoTs have yet to deal, per GUID, scheduled from the player's casts
---  and live spell descriptions. Tracks only while a consumer is set. A cast
---  counts once its victim's auras change, heard on the target or focus, or on
---  the nameplate or boss token of their targets. A target or focus whose GUID
---  the client hides (PvP matches) keeps its DoTs until that unit changes.
+--  player's DoTs have yet to deal, per foe key (EllesmereUI_DamageForecast.lua),
+--  scheduled from the player's casts and live spell descriptions. Tracks only
+--  while a consumer is set. A cast counts once its victim's auras change,
+--  heard on the target or focus, or on the nameplate or boss token of their
+--  targets. A target or focus whose GUID the client hides (PvP matches) keeps
+--  its DoTs until that unit changes.
 --  Exception to "no wall-clock timers as logic gates": Forever hides enemy
 --  health, auras and the combat log, so ticks, landing and expiry are timed.
 -------------------------------------------------------------------------------
 if not EllesmereUI.IS_FOREVER then return end
 
-local HF = EllesmereUI.HotForecast
+local HF, DMG = EllesmereUI.HotForecast, EllesmereUI.DamageForecast
 local IsSecret = issecretvalue or function() return false end
-local GetTime, UnitExists, UnitCanAttack = GetTime, UnitExists, UnitCanAttack
-local pairs, next, type, tonumber, pcall, floor, wipe = pairs, next, type, tonumber, pcall, math.floor, wipe
+local GetTime = GetTime
+local pairs, next, type, pcall, floor, wipe = pairs, next, type, pcall, math.floor, wipe
 local tremove = table.remove
-local PlainGUID, NameIs = HF.PlainGUID, HF.NameIs
+local PlainGUID, FoeKey = HF.PlainGUID, DMG.UnitKey
+local SentFoes, HeardToken, Description = DMG.SentFoes, DMG.HeardToken, DMG.Description
 
 local DF = {}
 EllesmereUI.DotForecast = DF
 DF.DEFAULT_COLOR = { r = 1, g = 1, b = 1, a = 0.55 }
 DF.STRIPE_TEX = HF.STRIPE_TEX
-DF.PlainGUID, DF.IsDead = PlainGUID, HF.IsDead
+DF.PlainGUID, DF.IsDead, DF.UnitKey = PlainGUID, HF.IsDead, FoeKey
 
 -- base: rank 1 spell ID (ranks share its name). period: seconds per tick.
 -- amount, duration: positions of those numbers in the description.
@@ -42,7 +44,6 @@ local DOTS = {
     },
 }
 local MAX_COMBO = 5
-local LOCALES = { enUS = true, enGB = true }  -- descriptions are parsed in English
 
 local SLACK = 0.2  -- a tick's health event can arrive this early
 local EXPIRE_GRACE = 0.5
@@ -50,13 +51,7 @@ local EXPIRE_GRACE = 0.5
 local LAND_BEFORE, LAND_AFTER = 0.3, 0.6
 -- A watched nameplate or boss token is heard this long from SENT.
 local WATCH_TIME = 3
--- Foes SENT can name, checked in this order; the last two have no unit events.
-local FOE_UNITS = { "target", "focus", "targettarget", "focustarget" }
-local UNHEARD = { targettarget = true, focustarget = true }
-local CHANGED = { PLAYER_TARGET_CHANGED = "target", PLAYER_FOCUS_CHANGED = "focus" }
-local FOE_TOKENS = {}  -- nameplate1..40, boss1..5
-for i = 1, 40 do FOE_TOKENS[i] = "nameplate" .. i end
-for i = 1, 5 do FOE_TOKENS[40 + i] = "boss" .. i end
+local UNHEARD = DMG.UNHEARD
 
 local consumers = {}  -- [key] = fn(guids); guids nil: everything
 local on = false
@@ -68,8 +63,6 @@ local comboCurves = {}  -- [ticks left] = step curve
 local waiting = {}    -- casts not yet seen landing, oldest first
 local lastAt = {}     -- [unit] = last aura change on a foe token
 local lastGuid = {}   -- and that unit's key then
-local standIn = {}    -- [target or focus] = key of the foe there whose GUID is hidden
-local standIns = 0
 local watched = {}    -- [nameplate or boss token] = when its watch ends
 local epoch = 0       -- bumped on every start and stop; older timers stand down
 local castFrame = CreateFrame("Frame")  -- events only while a consumer is set
@@ -77,18 +70,11 @@ local watchFrame = CreateFrame("Frame") -- UNIT_AURA of the watched tokens only
 
 --- True on a client and class the forecast can run on.
 function DF.Supported()
-    if not LOCALES[GetLocale()] then return false end
+    if not DMG.English() then return false end
     local _, classFile = UnitClass("player")
     local defs = DOTS[classFile]
     if not defs then return false end
-    if not (byName and next(byName)) then
-        byName = {}
-        for i = 1, #defs do
-            local def = defs[i]
-            local name = C_Spell.GetSpellName(def.base)
-            if not IsSecret(name) and name ~= nil and name ~= "" then byName[name] = def end
-        end
-    end
+    if not (byName and next(byName)) then byName = DMG.ByName(defs) end
     return next(byName) ~= nil
 end
 
@@ -195,27 +181,8 @@ local function Settle(foes, def, rec)
     end)
 end
 
--- A foe's GUID; for a target or focus whose GUID is hidden, a stand-in
--- that Retire ends. Records and frames key on this.
-local function FoeKey(unit)
-    if not (UnitExists(unit) and UnitCanAttack("player", unit)) then return nil end
-    local guid = PlainGUID(unit)
-    if guid or (unit ~= "target" and unit ~= "focus") then return guid end
-    local key = standIn[unit]
-    if not key then
-        standIns = standIns + 1
-        key = unit .. "#" .. standIns
-        standIn[unit] = key
-    end
-    return key
-end
-DF.UnitKey = FoeKey
-
--- A new unit at target or focus: its stand-in and that one's DoTs go.
-local function Retire(unit)
-    local key = standIn[unit]
-    if not key then return end
-    standIn[unit] = nil
+-- A stand-in retired (a new unit at target or focus): that one's DoTs go.
+local function Retire(key)
     if not records[key] then return end
     records[key] = nil
     -- Everything: the frame that showed key already reads a new one.
@@ -245,64 +212,9 @@ end
 -------------------------------------------------------------------------------
 --  Casts
 -------------------------------------------------------------------------------
--- The numbers in text, in order, separators dropped.
-local function Numbers(text)
-    local out = {}
-    for s in text:gmatch("%d[%d,%.]*") do
-        out[#out + 1] = tonumber((s:gsub("%D", "")))
-    end
-    return out
-end
-
-local function Description(spellID)
-    local desc = C_Spell.GetSpellDescription(spellID)
-    if IsSecret(desc) or desc == nil then return nil end
-    return Numbers(desc)
-end
-
 local function DefFor(spellID)
-    if IsSecret(spellID) or spellID == nil then return nil end
-    local name = C_Spell.GetSpellName(spellID)
-    if IsSecret(name) or name == nil then return nil end
-    return byName[name]
-end
-
--- The foes SENT's name fits, one per GUID, or nil. An unreadable name fits
--- the target if it is a foe, else every foe; a secret target name fits the
--- target when no other unit does.
-local function SentFoes(sentName)
-    local readable = not IsSecret(sentName) and type(sentName) == "string" and sentName ~= ""
-    local foes, unsure
-    for i = 1, #FOE_UNITS do
-        local unit = FOE_UNITS[i]
-        local guid = FoeKey(unit)
-        if guid then
-            local fits = true
-            if readable then fits = NameIs(unit, sentName) end
-            if fits then
-                foes = foes or {}
-                local dup = false
-                for j = 1, #foes do
-                    if foes[j].guid == guid then dup = true break end
-                end
-                if not dup then foes[#foes + 1] = { unit = unit, guid = guid } end
-                if not readable and i == 1 then return foes end
-            elseif fits == nil and i == 1 then
-                unsure = guid
-            end
-        end
-    end
-    if not foes and unsure then foes = { { unit = "target", guid = unsure } } end
-    return foes
-end
-
--- The nameplate or boss token showing guid, or nil.
-local function HeardToken(guid)
-    for i = 1, #FOE_TOKENS do
-        local token = FOE_TOKENS[i]
-        if PlainGUID(token) == guid then return token end
-    end
-    return nil
+    local name = DMG.SpellName(spellID)
+    return name and byName[name]
 end
 
 -- Registers UNIT_AURA for the two watches that end last.
@@ -444,8 +356,6 @@ castFrame:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
         OnSucceeded(a2)              -- unit, castGUID, spellID
     elseif event == "UNIT_SPELLCAST_SENT" then
         OnSent(a2, a3, a4)           -- unit, target name, castGUID, spellID
-    else
-        Retire(CHANGED[event])
     end
 end)
 
@@ -460,7 +370,6 @@ local function Reset()
     wipe(lastGuid)
     wipe(watched)
     watchFrame:UnregisterAllEvents()
-    wipe(standIn)
     wipe(records)
 end
 
@@ -476,8 +385,9 @@ function DF.SetConsumer(key, fn)
         castFrame:RegisterUnitEvent("UNIT_SPELLCAST_SENT", "player")
         castFrame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
         castFrame:RegisterUnitEvent("UNIT_AURA", "target", "focus")
-        for event in pairs(CHANGED) do castFrame:RegisterEvent(event) end
+        DMG.Use("dot", Retire)
     else
         castFrame:UnregisterAllEvents()
+        DMG.Use("dot", nil)
     end
 end

@@ -2230,6 +2230,8 @@ initFrame:SetScript("OnEvent", function(self)
         hotForecastColor     = { player=true, target=true, focus=true, targettarget=true, focustarget=true },
         dotForecast          = { target=true, focus=true, targettarget=true, focustarget=true },
         dotForecastColor     = { target=true, focus=true, targettarget=true, focustarget=true },
+        damagePrediction     = { target=true, focus=true, targettarget=true, focustarget=true },
+        damagePredictionColor = { target=true, focus=true, targettarget=true, focustarget=true },
         absorbBarPosition     = { player=true, target=true, focus=true },
         absorbBarHeight       = { player=true, target=true, focus=true },
         absorbBarColor        = { player=true, target=true, focus=true },

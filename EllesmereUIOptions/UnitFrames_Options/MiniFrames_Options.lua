@@ -1729,7 +1729,7 @@ function ns.UFO_BuildFoTToTOptions(W, parent, y, settingsTable, unitKey)
     -- Power bar in the EUI look only (the stock styles paint their own).
     local totPower = not EllesmereUI.BlizzStyle.Get("unitframes")
     local opts = totPower and { hasPowerBar = true, powerPositionMenu = true } or {}
-    -- WoW Forever HoT and DoT Forecast: its own section, last.
+    -- WoW Forever HoT and DoT Forecast and Damage Prediction: its own section, last.
     opts.afterPowerRow = function(Ww, pp, yy)
         return ns.UFO_BuildForecastRow(Ww, pp, yy, {
             Get = function(key) return settingsTable[key] end,

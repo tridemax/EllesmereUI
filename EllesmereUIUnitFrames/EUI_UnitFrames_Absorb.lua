@@ -405,6 +405,7 @@ local function UpdateAbsorbBarReverseFill(frame, isReversed, settingsOverride)
         end
         if ab._predOn or ab._hot then ns.UF_AnchorHealPred(ab) end
         if ab._predOn then ns.UF_HealPredLayout(ab) end
+        if ab._dmg then ns.UF_SeatDmgBar(ab) end
         if ab._dot then ns.UF_SeatDotBars(ab) end
         return
     end
@@ -521,6 +522,7 @@ local function UpdateAbsorbBarReverseFill(frame, isReversed, settingsOverride)
     end
     if ab._predOn or ab._hot then ns.UF_AnchorHealPred(ab) end
     if ab._predOn then ns.UF_HealPredLayout(ab) end
+    if ab._dmg then ns.UF_SeatDmgBar(ab) end
     if ab._dot then ns.UF_SeatDotBars(ab) end
 end
 
@@ -558,6 +560,38 @@ function ns.UF_PredCorners(ab)
     end
     if ab._isReversed then return "TOPRIGHT", "TOPLEFT", "BOTTOMRIGHT", "BOTTOMLEFT" end
     return "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT"
+end
+
+-- A bar eating back from the health fill's edge (the WoW Forever DoT Forecast
+-- and Damage Prediction): the fill's leading corners, where it starts, then
+-- its trailing ones, where a bar stacked past it starts.
+function ns.UF_EdgeCorners(ab)
+    if ab._isVert then
+        if ab._isReversed then return "BOTTOMLEFT", "BOTTOMRIGHT", "TOPLEFT", "TOPRIGHT" end
+        return "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT"
+    end
+    if ab._isReversed then return "TOPLEFT", "BOTTOMLEFT", "TOPRIGHT", "BOTTOMRIGHT" end
+    return "TOPRIGHT", "BOTTOMRIGHT", "TOPLEFT", "BOTTOMLEFT"
+end
+
+-- Seats such a bar on the health fill's axis and direction, one level above
+-- the absorb overlays, under the bar-bounds and Blizzard Style masks.
+function ns.UF_SeatEdgeBar(ab, bar)
+    bar:SetFrameLevel(ab._curClip:GetFrameLevel() + 1)
+    bar:SetOrientation(ab._isVert and "VERTICAL" or "HORIZONTAL")
+    ns.ApplyFillRotation(bar)
+    bar:SetReverseFill(not ab._isReversed)
+    local fill = bar:GetStatusBarTexture()
+    if not fill then return end
+    local edge, shape = ab._absorbMask, ab._hpBar._blizzMask
+    if edge then
+        pcall(fill.RemoveMaskTexture, fill, edge)
+        fill:AddMaskTexture(edge)
+    end
+    if shape then
+        pcall(fill.RemoveMaskTexture, fill, shape)
+        if ab._hpBar._blizzMaskOn then fill:AddMaskTexture(shape) end
+    end
 end
 
 -- The WoW Forever HoT Forecast bar (EUI_UnitFrames_HotForecast.lua): past the
@@ -1725,6 +1759,7 @@ function ns.UF_SetAbsorbBarLevels(frame, barOverlay)
         ab._dot:SetFrameLevel(base + 1)
         ab._dotCombo:SetFrameLevel(base + 1)
     end
+    if ab._dmg then ab._dmg:SetFrameLevel(base + 1) end
     if ab._glow and ab._glow.host then
         local gh = ab._glow.host
         if gh:GetParent() ~= parent then gh:SetParent(parent) end

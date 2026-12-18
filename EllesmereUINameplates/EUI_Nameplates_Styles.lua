@@ -953,6 +953,7 @@ local function ApplyHealthBarTexture(plate)
     if plate.absorb and plate._absFill ~= health:GetStatusBarTexture() then
         ns.NP_LayoutAbsorbBars(plate, health, plate._absEdge)
     end
+    if plate._dpBar then ns.DP_Fit(plate) end
     if plate._dfBar then ns.DF_Fit(plate) end
     if plate.castTintInt then ns.NP_LayoutCastTints(plate) end
     -- Blizzard Style: the user's fill under the stock background art, plus

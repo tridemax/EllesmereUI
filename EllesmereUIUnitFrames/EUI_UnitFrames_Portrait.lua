@@ -640,8 +640,10 @@ function ns.UF_AttachEngineFrame(frame, unit, polled)
     if frame.HealthPrediction and ns.UF_HEAL_PRED_UNITS[unit] then
         ns.UF_HealPredApply(frame, unit, GetSettingsForUnit(unit))
     end
-    -- WoW Forever HoT and DoT Forecast: built only when on.
+    -- WoW Forever forecasts, built only when on. Damage Prediction before the
+    -- DoT Forecast: its stripes anchor past the prediction segment.
     if ns.UF_HotApply then ns.UF_HotApply(frame, unit, GetSettingsForUnit(unit)) end
+    if ns.UF_DmgApply then ns.UF_DmgApply(frame, unit, GetSettingsForUnit(unit)) end
     if ns.UF_DotApply then ns.UF_DotApply(frame, unit, GetSettingsForUnit(unit)) end
     -- Opt-in Blizzard Glow Line: built and joined only when on.
     if frame.HealthPrediction then ns.UF_AbsorbGlowApply(frame, unit) end

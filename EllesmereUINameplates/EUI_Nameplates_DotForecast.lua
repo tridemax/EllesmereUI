@@ -3,7 +3,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  EUI_Nameplates_DotForecast.lua
 --
 --  DoT Forecast on the nameplates (Extras, default off): stripes the DoT
---  damage EllesmereUI_DotForecast.lua tracks; Rip's secret part stacks left.
+--  damage EllesmereUI_DotForecast.lua tracks, past the Damage Prediction
+--  segment while it shows; Rip's secret part stacks left.
 -------------------------------------------------------------------------------
 local _, ns = ...
 local I = ns._npInternals
@@ -58,15 +59,37 @@ local function NewStripeBar(plate, parent)
     return bar
 end
 
--- mode "stack" rides the plain bar's fill, "edge" the health fill.
+-- Where the stripes start: the Damage Prediction segment's far end while it
+-- shows, else the health fill's edge (region, top point, bottom point).
+local function Edge(plate)
+    if plate._dpShown then return plate._dpBar:GetStatusBarTexture(), "TOPLEFT", "BOTTOMLEFT" end
+    return plate._dfFill, "TOPRIGHT", "BOTTOMRIGHT"
+end
+
+-- mode "stack" rides the plain bar's fill, "edge" starts where it does.
 local function AnchorCombo(plate, mode)
     local cb = plate._dfCombo
-    local to = mode == "stack" and plate._dfBar:GetStatusBarTexture() or plate._dfFill
-    local side = mode == "stack" and "LEFT" or "RIGHT"
+    local to, top, bottom
+    if mode == "stack" then
+        to, top, bottom = plate._dfBar:GetStatusBarTexture(), "TOPLEFT", "BOTTOMLEFT"
+    else
+        to, top, bottom = Edge(plate)
+    end
     cb:ClearAllPoints()
-    cb:SetPoint("TOPRIGHT", to, "TOP" .. side, 0, 0)
-    cb:SetPoint("BOTTOMRIGHT", to, "BOTTOM" .. side, 0, 0)
+    cb:SetPoint("TOPRIGHT", to, top, 0, 0)
+    cb:SetPoint("BOTTOMRIGHT", to, bottom, 0, 0)
     plate._dfComboMode = mode
+end
+
+--- Anchors the plain stripes (and an edge-mode combo bar) where they start.
+--- ns.DP_Paint re-runs it after each prediction value and visibility change.
+function ns.DF_Anchor(plate)
+    local bar = plate._dfBar
+    local to, top, bottom = Edge(plate)
+    bar:ClearAllPoints()
+    bar:SetPoint("TOPRIGHT", to, top, 0, 0)
+    bar:SetPoint("BOTTOMRIGHT", to, bottom, 0, 0)
+    if plate._dfComboMode == "edge" then AnchorCombo(plate, "edge") end
 end
 
 --- Sizes plate's forecast bars to its health bar and anchors them to the
@@ -83,10 +106,7 @@ function ns.DF_Fit(plate)
     clip:ClearAllPoints()
     clip:SetPoint("TOPLEFT", health, "TOPLEFT", 0, 0)
     clip:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", 0, 0)
-    bar:ClearAllPoints()
-    bar:SetPoint("TOPRIGHT", fill, "TOPRIGHT", 0, 0)
-    bar:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", 0, 0)
-    if plate._dfComboMode == "edge" then AnchorCombo(plate, "edge") end
+    ns.DF_Anchor(plate)
 end
 
 -- Each new stripe fill joins the rounded body (NP_ApplyRounding).

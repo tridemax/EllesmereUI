@@ -4,7 +4,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  DoT Forecast on the target, focus, target of target and focus target
 --  frames (opt-in, s.dotForecast): stripes the tracked DoT damage back from
---  the health edge; Rip's secret part is a second bar stacked past the first.
+--  the health edge, past the Damage Prediction segment while it shows; Rip's
+--  secret part is a second bar stacked past the first.
 --  The bar-bounds mask trims stripes longer than current health, so no math
 --  touches secret health.
 -------------------------------------------------------------------------------
@@ -14,7 +15,7 @@ if not DF then return end
 
 local UnitHealthMax = UnitHealthMax
 local UnitKey, IsDead = DF.UnitKey, DF.IsDead
-local pairs, next, pcall = pairs, next, pcall
+local pairs, next = pairs, next
 
 local DOT_UNITS = { target = true, focus = true, targettarget = true, focustarget = true }
 local active = {}  -- [unit] = frame with the forecast on
@@ -52,65 +53,49 @@ local function HideBar(bar)
     bar:Hide()
 end
 
--- The health fill's leading corners (where the stripes start), then its
--- trailing ones (where a stacked bar starts).
-local function Corners(ab)
-    if ab._isVert then
-        if ab._isReversed then return "BOTTOMLEFT", "BOTTOMRIGHT", "TOPLEFT", "TOPRIGHT" end
-        return "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT"
-    end
-    if ab._isReversed then return "TOPLEFT", "BOTTOMLEFT", "TOPRIGHT", "BOTTOMRIGHT" end
-    return "TOPRIGHT", "BOTTOMRIGHT", "TOPLEFT", "BOTTOMLEFT"
+-- Puts b's start on base: on its trailing corners when past (base is a bar
+-- b stacks after), else on its leading ones (base is the health fill).
+local function Place(ab, b, base, past)
+    local l1, l2, t1, t2 = ns.UF_EdgeCorners(ab)
+    b:ClearAllPoints()
+    b:SetPoint(l1, base, past and t1 or l1, 0, 0)
+    b:SetPoint(l2, base, past and t2 or l2, 0, 0)
 end
 
--- Past the plain stripes while they show, else at the health edge. Re-run
+-- Where the plain stripes start: past the Damage Prediction segment while it
+-- shows, else at the health edge.
+local function Start(ab)
+    local dmg = ab._dmg
+    if dmg and dmg._vis then return dmg:GetStatusBarTexture(), true end
+    return ab._hpBar:GetStatusBarTexture(), false
+end
+
+-- Past the plain stripes while they show, else where they start. Re-run
 -- after every plain value.
 local function AnchorCombo(ab)
-    local bar, cb = ab._dot, ab._dotCombo
-    local l1, l2, t1, t2 = Corners(ab)
-    cb:ClearAllPoints()
+    local bar = ab._dot
     if bar._vis then
-        local base = bar:GetStatusBarTexture()
-        cb:SetPoint(l1, base, t1, 0, 0)
-        cb:SetPoint(l2, base, t2, 0, 0)
+        Place(ab, ab._dotCombo, bar:GetStatusBarTexture(), true)
     else
-        local base = ab._hpBar:GetStatusBarTexture()
-        cb:SetPoint(l1, base, l1, 0, 0)
-        cb:SetPoint(l2, base, l2, 0, 0)
+        Place(ab, ab._dotCombo, Start(ab))
     end
 end
 
---- Seats both bars on the health fill's axis and direction, one level above
---- the absorb overlays, under the bar-bounds and Blizzard Style masks.
-function ns.UF_SeatDotBars(ab)
-    local bar, cb = ab._dot, ab._dotCombo
-    local hpTex = bar and ab._hpBar:GetStatusBarTexture()
-    if not hpTex then return end
-    local edge, shape = ab._absorbMask, ab._hpBar._blizzMask
-    local level = ab._curClip:GetFrameLevel() + 1
-    for i = 1, 2 do
-        local b = i == 1 and bar or cb
-        b:SetFrameLevel(level)
-        b:SetOrientation(ab._isVert and "VERTICAL" or "HORIZONTAL")
-        ns.ApplyFillRotation(b)
-        b:SetReverseFill(not ab._isReversed)
-        local fill = b:GetStatusBarTexture()
-        if fill then
-            if edge then
-                pcall(fill.RemoveMaskTexture, fill, edge)
-                fill:AddMaskTexture(edge)
-            end
-            if shape then
-                pcall(fill.RemoveMaskTexture, fill, shape)
-                if ab._hpBar._blizzMaskOn then fill:AddMaskTexture(shape) end
-            end
-        end
-    end
-    local l1, l2 = Corners(ab)
-    bar:ClearAllPoints()
-    bar:SetPoint(l1, hpTex, l1, 0, 0)
-    bar:SetPoint(l2, hpTex, l2, 0, 0)
+--- Anchors the plain stripes where they start, and the combo bar with them.
+--- The Damage Prediction painter re-runs it after each value it sets.
+function ns.UF_AnchorDotBars(ab)
+    Place(ab, ab._dot, Start(ab))
     AnchorCombo(ab)
+end
+
+--- Seats both bars on the health fill's axis and direction (UF_SeatEdgeBar)
+--- and anchors them.
+function ns.UF_SeatDotBars(ab)
+    local bar = ab._dot
+    if not (bar and ab._hpBar:GetStatusBarTexture()) then return end
+    ns.UF_SeatEdgeBar(ab, bar)
+    ns.UF_SeatEdgeBar(ab, ab._dotCombo)
+    ns.UF_AnchorDotBars(ab)
 end
 
 -- Painter for the dotfc channel and the tracker: value, show, then anchor.
