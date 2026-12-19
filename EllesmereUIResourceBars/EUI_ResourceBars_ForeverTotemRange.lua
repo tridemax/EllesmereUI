@@ -32,6 +32,12 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  off: the events are registered only while both are on, UNIT_AURA only while
 --  a watched totem stands, and a container not in use is parked (hidden: it
 --  watches nothing).
+--
+--  The totems that give no buff are judged by distance, and every red totem
+--  gets the Pulsing Border, in EUI_ResourceBars_ForeverTotemDistance.lua: this
+--  file still paints every icon, and hands that one its settings (TRD_Sync),
+--  each unwatched button (TRD_Far), each button's result (TRD_Mark) and each
+--  new display's proxy (TRD_Decorate).
 -------------------------------------------------------------------------------
 local _, ns = ...
 local EllesmereUI = _G.EllesmereUI
@@ -181,6 +187,8 @@ local function BuildLayer(f, L)
     AK.FinishContainer(container, "player")
     L.container = container
     L.built = true
+    -- The Pulsing Border, under the engine's button like the red icon
+    if ns.TRD_Decorate then ns.TRD_Decorate(proxy) end
 end
 
 -- Builds the family's display on the worker the first time a totem of it stands.
@@ -291,7 +299,7 @@ local function Paint()
         local btn = list[i]
         local tex = btn.Icon and btn.Icon.Texture
         if tex then
-            local red = false
+            local red, layered = false, false
             local slot = btn.slot
             local f = type(slot) == "number" and not issecretvalue(slot) and slotFamily[slot]
             if f then
@@ -302,14 +310,20 @@ local function Paint()
                     red = seen[slot] == true
                 elseif not used[f] and ShowLayer(f, btn) then
                     used[f] = true
-                    red = true
+                    red, layered = true, true
                 end
+            elseif ns.TRD_Far then
+                -- No watched buff: by distance from where the totem landed
+                red = ns.TRD_Far(btn)
             end
             if red then
                 tex:SetVertexColor(RED_R, RED_G, RED_B)
             else
                 tex:SetVertexColor(1, 1, 1)
             end
+            -- The Pulsing Border: on the button while red is known, on the
+            -- display while it sits over the red
+            if ns.TRD_Mark then ns.TRD_Mark(btn, red and not layered, layered) end
         end
     end
     for f, L in pairs(layers) do
@@ -419,6 +433,9 @@ end
 -- From BuildTotemBar on every apply: active = the bar is on for this class.
 function ns.TR_Sync(tb, active)
     local want = (active and tb and tb.rangeTint ~= false) and true or false
+    -- The distance check and the border take their settings on every apply,
+    -- and repaint through this file's RequestPaint
+    if ns.TRD_Sync then ns.TRD_Sync(tb, want, RequestPaint) end
     if want == on then return end
     on = want
     if want then

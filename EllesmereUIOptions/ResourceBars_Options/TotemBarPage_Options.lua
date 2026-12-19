@@ -34,8 +34,8 @@ local TIMER_OUTLINE_ORDER = { "__global", "none", "outline", "thick" }
 -- (Icon Size). mapIcon / mapTimer: the preview's click mapping keys.
 -- flyoutCog: the Flyout Settings cog on Orientation (the call totem bar).
 -- cornerRadius: the Corner Radius cog on Border Size (the active totem bar).
--- rangeRow: the Red When Out of Range row (the active totem bar, WoW Forever
--- Shamans).
+-- rangeRow: the Red When Out of Range row and its Range Settings cog (the
+-- active totem bar, WoW Forever Shamans).
 local function BuildTotemSection(parent, y, S)
     local env = ns._ERB_OptEnv
     local DB = env.DB
@@ -353,10 +353,14 @@ local function BuildTotemSection(parent, y, S)
 
     -- Row 5 (WoW Forever Shamans, the active totem bar): Red When Out of Range
     -- (totemBar.rangeTint, unset = on: the toggle saves false to turn it off).
+    -- Its Range Settings cog: the Totem Range of the totems that give no buff
+    -- (rangeYards, unset = 30) and the Pulsing Border (rangeBorder, unset = on),
+    -- EUI_ResourceBars_ForeverTotemDistance.lua.
     if S.rangeRow then
-        _, h = W:DualRow(parent, y,
+        local rangeRow
+        rangeRow, h = W:DualRow(parent, y,
             { type = "toggle", text = "Red When Out of Range",
-              tooltip = "Tints a totem red while you are out of range of its buff. Only totems that buff you.",
+              tooltip = "Turns a totem red while you are out of its range. A totem that buffs you counts once you lose its buff, in combat too. Any other totem counts once you are farther than the Totem Range from where it landed, or from where Totemic Call moved it; in instances, where the game gives no position, those show no warning.",
               disabled = totemOff,
               disabledTooltip = req, rawTooltip = raw,
               getValue = function() local t = T(); return t and t.rangeTint ~= false end,
@@ -364,8 +368,34 @@ local function BuildTotemSection(parent, y, S)
                   local t = T(); if not t then return end
                   t.rangeTint = (not v) and false or nil
                   RefreshTotem()
+                  EllesmereUI:RefreshPage()
               end },
             EllesmereUI.BlankRowCfg());  y = y - h
+
+        local function rangeOff()
+            local t = T()
+            return totemOff() or not t or t.rangeTint == false
+        end
+        EllesmereUI.BuildInlineCog(rangeRow._leftRegion, {
+            title = "Range Settings",
+            disabled = rangeOff,
+            disabledTooltip = function() return totemOff() and req or "Red When Out of Range" end,
+            rawTooltip = function() return totemOff() and raw or false end,
+            rows = {
+                { type = "slider", label = "Totem Range (yards)", min = 5, max = 50, step = 1,
+                  get = function() local t = T(); return t and (t.rangeYards or 30) or 30 end,
+                  set = function(v)
+                      local t = T(); if not t then return end
+                      t.rangeYards = v ~= 30 and v or nil; RefreshTotem()
+                  end },
+                { type = "toggle", label = "Pulsing Border",
+                  get = function() local t = T(); return t and t.rangeBorder ~= false or false end,
+                  set = function(v)
+                      local t = T(); if not t then return end
+                      t.rangeBorder = (not v) and false or nil; RefreshTotem()
+                  end },
+            },
+        })
     end
 
     -- Click mappings for the preview's hit overlays (never from a hidden pre-build)
