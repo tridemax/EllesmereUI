@@ -146,13 +146,16 @@ ns._RFPingHide = function(button)
     if d.pingFrame then d.pingFrame:Hide() end
 end
 
--- Frame art per texture kit, read once: both atlases with their native sizes,
--- or false when the kit has no frame art. Ability pings carry such kits
--- ("Available" / "Unavailable"): Blizzard's SetAtlas fails on them and its icon
--- keeps the art it last had, so they light nothing here. Sizes always come
--- from the atlas info, never from a texture's current size (a failed SetAtlas
--- leaves that size as it was).
+-- Frame art per texture kit, read once: both atlases with their native sizes.
+-- WoW Forever ships no frame art, so there the five standard kits fall back
+-- to their world marker icon alone, fit to 30, with no background. Any other
+-- kit without frame art is false. Ability pings carry such kits ("Available" /
+-- "Unavailable"): Blizzard's SetAtlas fails on them and its icon keeps the art
+-- it last had, so they light nothing here. Sizes always come from the atlas
+-- info, never from a texture's current size (a failed SetAtlas leaves that
+-- size as it was).
 ns._pingKitArt = {}
+ns._pingMarkerKits = { Attack = true, Warning = true, Assist = true, OnMyWay = true, NonThreat = true }
 ns._PingKitArt = function(kit)
     local art = ns._pingKitArt[kit]
     if art == nil then
@@ -162,13 +165,22 @@ ns._PingKitArt = function(kit)
             bg = bg, bgW = bgInfo.width, bgH = bgInfo.height,
             icon = icon, iconW = iconInfo.width, iconH = iconInfo.height,
         } or false
+        -- Forever lacks the frame art: use the world marker icon, fit to 30.
+        if not art and ns._pingMarkerKits[kit] then
+            local mk = "Ping_Marker_Icon_" .. kit
+            local mkInfo = C_Texture.GetAtlasInfo(mk)
+            if mkInfo and mkInfo.width > 0 and mkInfo.height > 0 then
+                local k = 30 / math.max(mkInfo.width, mkInfo.height)
+                art = { icon = mk, iconW = mkInfo.width * k, iconH = mkInfo.height * k }
+            end
+        end
         ns._pingKitArt[kit] = art
     end
     return art
 end
 
 -- Both atlases at their native size times the configured factor (each keeps
--- its own proportions).
+-- its own proportions); the background hides when the art has none.
 ns._RFPingLight = function(button, kit)
     local art = ns._PingKitArt(kit)
     if not art then return end
@@ -177,8 +189,13 @@ ns._RFPingLight = function(button, kit)
     if s.showPingMarker == false then return end
     local pf = ns._RFPingOverlay(button, d)
     local factor = pf._factor or 1
-    pf.bg:SetAtlas(art.bg)
-    pf.bg:SetSize(art.bgW * factor, art.bgH * factor)
+    if art.bg then
+        pf.bg:SetAtlas(art.bg)
+        pf.bg:SetSize(art.bgW * factor, art.bgH * factor)
+        pf.bg:Show()
+    else
+        pf.bg:Hide()
+    end
     pf.icon:SetAtlas(art.icon)
     pf.icon:SetSize(art.iconW * factor, art.iconH * factor)
     pf:Show()
@@ -678,7 +695,11 @@ ns._PaintButtonTail = function(button, d, s, unit)
         if s.showRaidMarker then
             local idx = GetRaidTargetIndex(unit)
             if idx then
-                if issecretvalue(idx) then
+                -- 12.2 UNTAGGED [GetRaidTargetIndex]: once tagged, drop the IS_122 branch.
+                if EllesmereUI.IS_122 == true then
+                    EllesmereUI.SetRaidMarkerTexture(d.raidMarker, idx)
+                    d.raidMarker:Show()
+                elseif issecretvalue(idx) then
                     -- Secret-safe path: use SetSpriteSheetCell for secret marker index
                     d.raidMarker:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
                     if d.raidMarker.SetSpriteSheetCell then
@@ -1109,7 +1130,11 @@ ns._UpdateRaidMarkers = function()
         if d.raidMarker then
             local idx = GetRaidTargetIndex(unit)
             if idx then
-                if issecretvalue(idx) then
+                -- 12.2 UNTAGGED [GetRaidTargetIndex]: once tagged, drop the IS_122 branch.
+                if EllesmereUI.IS_122 == true then
+                    EllesmereUI.SetRaidMarkerTexture(d.raidMarker, idx)
+                    d.raidMarker:Show()
+                elseif issecretvalue(idx) then
                     d.raidMarker:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
                     if d.raidMarker.SetSpriteSheetCell then
                         pcall(d.raidMarker.SetSpriteSheetCell, d.raidMarker, idx, 4, 4, 64, 64)

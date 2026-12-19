@@ -796,6 +796,15 @@ function EUI_Bags:SyncHeaderIcons()
     if junkOn and self._junkBtn then
         edge = self._sellJunkBtn:IsShown() and self._sellJunkBtn or self._junkBtn
     end
+    -- Delete Extra Soul Shards (WoW Forever warlocks), off by default
+    local shard = ns.SyncShardIcon and ns.SyncShardIcon(edge)
+    if shard then edge = shard end
+    -- Low Reagent Warning (WoW Forever), off by default
+    local reagent = ns.SyncReagentIcon and ns.SyncReagentIcon(edge)
+    if reagent then edge = reagent end
+    -- Old Conjured Items (WoW Forever mages), off by default
+    local conj = ns.SyncConjuredIcon and ns.SyncConjuredIcon(edge)
+    if conj then edge = conj end
     -- The leftmost shown icon bounds the search on Forever and the title on EUI.
     if forever then
         local search, header = self._searchBox, bags:GetParent()
@@ -818,10 +827,12 @@ end
 -- many junk items it kept back (the summary counts them as not sold).
 -- greys: every grey but the protected ones instead of what the Junk Marker
 -- calls junk (Auto Sell Junk with the marker off, see EllesmereUIQoL; one-time
--- sale marks belong to the marker, so they sell only without greys).
+-- sale marks belong to the marker, so they sell only without greys; Junk's
+-- Blacklist keeps a grey back here too).
 local function SweepJunk(info, bag, slot, greys)
     if greys then
         return info.quality == Enum.ItemQuality.Poor and not ns.IsItemProtected(info.itemID)
+            and not EUI_CategoryManager:IsJunkBlocked(info.itemID)
     end
     return EUI_CategoryManager:IsJunk(info.itemID, info.quality, nil, bag, slot)
 end

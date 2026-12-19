@@ -31,6 +31,8 @@ end
 ItemLocation = {CreateFromBagAndSlot = function(_, bag, slot)
     return {bag = bag, slot = slot, SetBagAndSlot = function(self, b, s) self.bag, self.slot = b, s end}
 end}
+-- The category rules' reusable location (EllesmereUIBags_Categories.lua)
+function ItemLocation:CreateEmpty() return self:CreateFromBagAndSlot(nil, nil) end
 C_Item = {
     DoesItemExist = function(loc) return Slot(loc.bag, loc.slot) ~= nil end,
     GetItemGUID = function(loc) local info = Slot(loc.bag, loc.slot); return info and info.guid end,
@@ -76,6 +78,24 @@ EllesmereUI = {
         local c = EllesmereUIDB.chars and EllesmereUIDB.chars[key]
         if c then c[field] = nil end
     end,
+    -- This character's entry (Hide on This Character reads it), nil until made
+    CharEntry = function(create)
+        local chars = EllesmereUIDB.chars
+        if not chars then
+            if not create then return nil end
+            chars = {}; EllesmereUIDB.chars = chars
+        end
+        local c = chars[owner]
+        if not c and create then c = {}; chars[owner] = c end
+        return c
+    end,
+    -- Every character's value of one field (key -> value)
+    CharFieldMap = function(field)
+        local out = {}
+        for key, c in pairs(EllesmereUIDB.chars or {}) do out[key] = c[field] end
+        return out
+    end,
+    GetActiveProfileName = function() return 'Default' end,
 }
 local function SavedMarks() return EllesmereUI.CharData('bagSellOnce') end
 EllesmereUIDB = {}
@@ -288,14 +308,17 @@ Check(next(SavedMarks()) ~= nil, 'No pruning without a sweep')
 _openItemPanels.merchant = true; refuse = true; EUI_Bags:SellJunk(); Flush()
 local left = SavedMarks()
 Check(left['carried'] and not left['sold-by-hand'], 'A sweep drops marks of items no longer carried')
--- Auto Sell Junk with the Junk Marker off (greys): every unprotected grey, no marks
+-- Auto Sell Junk with the Junk Marker off (greys): every unprotected grey not on
+-- Junk's Blacklist, no marks
 Reset()
 Put(0, 1, 110, 'grey', 0); Put(0, 2, 111, 'grey-protected', 0); Put(0, 3, 112, 'marked')
+Put(0, 4, 113, 'grey-blacklisted', 0)
 CM:ToggleSellOnce(0, 3)
 protected[111] = true; profile.bagShowJunkIcon = false
+profile.bagCategoryBlock = {[CM.JUNK_KEY] = {[113] = true}}
 EUI_Bags:SellJunk(nil, true); Flush()
-Check(#sold == 1 and sold[1] == 'grey', 'Greys sweep sells unprotected greys only')
-profile.bagShowJunkIcon = nil
+Check(#sold == 1 and sold[1] == 'grey', 'Greys sweep sells unprotected, unblacklisted greys only')
+profile.bagShowJunkIcon = nil; profile.bagCategoryBlock = nil
 
 -- Recent Items reads the classification result, per instance, in one place
 -- (EUI_Bags.IsRecentEntry), and every Recent Items entry point goes through it.

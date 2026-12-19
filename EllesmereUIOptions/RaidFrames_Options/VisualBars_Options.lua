@@ -109,7 +109,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             wipe(ns._healthAnimState)
 
             local frames = ns.PvActiveFrames()
-            for i = 1, 20 do
+            for i = 1, ns.PvActiveCount() do
                 local f = frames[i]
                 if f and f._health then
                     ns._healthAnimState[i] = {
@@ -1352,7 +1352,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             wipe(ns._powerAnimState)
 
             local frames = ns.PvActiveFrames()
-            for i = 1, 20 do
+            for i = 1, ns.PvActiveCount() do
                 local f = frames[i]
                 if f and f._power and f._power:IsShown() then
                     local cur = f._powerPct or (50 + math.random(50))
@@ -1430,6 +1430,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
         end
         EYE.refreshPowerEye = RefreshPowerEye
         ns._stopPowerAnim = StopPowerAnim
+        ns._startPowerAnim = StartPowerAnim
         RefreshPowerEye()
         eyeBtn:SetScript("OnClick", function()
             if IsPreviewOff() then return end

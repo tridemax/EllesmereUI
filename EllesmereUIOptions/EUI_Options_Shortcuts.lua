@@ -93,6 +93,7 @@ end
 -- the color picker) passes keys on; the window under it must not act on them.
 local function ModalOpen()
     if EllesmereUI.PopupShowing() then return true end
+    if EllesmereUI._optionsEditorOpen then return true end
     local cp = EllesmereUI._colorPickerPopup
     return cp and cp:IsShown() or false
 end
@@ -113,8 +114,12 @@ local function CloseMenus()
 end
 
 local zHeld = false   -- a held Ctrl+Z undoes once, not through the history
+-- An options editor window (the Nameplate Element Editor) takes its own keys while
+-- EllesmereUI._optionsEditorOpen is set: this frame then takes none.
 function ApplyShortcuts()
-    if keys then keys:SetShown(EllesmereUI.OptionsShortcutsOn()) end
+    if keys then
+        keys:SetShown(EllesmereUI.OptionsShortcutsOn() and not EllesmereUI._optionsEditorOpen)
+    end
 end
 EllesmereUI._ApplyOptionsShortcuts = ApplyShortcuts
 
@@ -133,10 +138,11 @@ local function Setup()
     EllesmereUI.PopupTakeKeys(keys, keys)
     keys:SetScript("OnKeyDown", function(self, key)
         if InCombatLockdown() then return end
-        if ((key == "F" and ShortcutOn("search")) or (key == "Z" and ShortcutOn("undo")))
+        local upperKey = type(key) == "string" and key:upper() or key
+        if ((upperKey == "F" and ShortcutOn("search")) or (upperKey == "Z" and ShortcutOn("undo")))
            and IsControlKeyDown() and not IsAltKeyDown() and not IsShiftKeyDown() and not ModalOpen() then
             self:SetPropagateKeyboardInput(false)
-            if key == "F" then
+            if upperKey == "F" then
                 FocusSearch()
             elseif not zHeld then
                 zHeld = true
@@ -148,7 +154,8 @@ local function Setup()
         self:SetPropagateKeyboardInput(true)
     end)
     keys:SetScript("OnKeyUp", function(self, key)
-        if key == "Z" then zHeld = false end
+        local upperKey = type(key) == "string" and key:upper() or key
+        if upperKey == "Z" or upperKey == "LCTRL" or upperKey == "RCTRL" then zHeld = false end
         if not InCombatLockdown() then self:SetPropagateKeyboardInput(true) end
     end)
     keys:HookScript("OnHide", function() zHeld = false end)

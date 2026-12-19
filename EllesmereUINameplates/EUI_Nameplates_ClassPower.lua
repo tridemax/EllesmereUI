@@ -31,6 +31,7 @@ ns.NP_BAR_ONLY = EllesmereUI.IS_FOREVER == true and PLAYER_CLASS == "WARRIOR"
 local defaults, GetClassPowerClassColors = I.defaults, I.GetClassPowerClassColors
 local GetClassPowerCustomColor = I.GetClassPowerCustomColor
 local GetShowClassPower, SetClassPowerTopPush = I.GetShowClassPower, I.SetClassPowerTopPush
+local GetNativeClassPowerYOffset = I.GetNativeClassPowerYOffset or ns.GetClassPowerYOffset
 
 local p
 I.profileSetters[#I.profileSetters + 1] = function(v) p = v end
@@ -50,7 +51,7 @@ local classPowerWatcher
 local classPowerWatcherFrame  -- created on first enable, reused after every disable
 local classPowerType     -- Enum.PowerType value for the player's class resource, or nil
 local classPowerMax = 0  -- max pips for the resource
-local classPowerFormReq  -- required GetShapeshiftFormID() value, or nil if no form check needed
+local classPowerFormReq  -- required form ID (EllesmereUI.ShapeshiftFormID), or nil if no form check needed
 local CP_PIP_W, CP_PIP_H, CP_PIP_GAP = 8, 3, 2  -- pip geometry
 -- Below the bar: room kept between it and the resource, on top of the Y offset.
 -- On ns for the options preview.
@@ -294,9 +295,10 @@ function ns.CP_EnergyBarActive()
     return false
 end
 
--- No pips: a Forever warrior, or a druid out of the pips' form.
+-- No pips: a Forever warrior, or a druid out of the pips' form (read through
+-- EllesmereUI.ShapeshiftFormID: a /cancelform macro's Cat Form counts there).
 local function Pipless()
-    return ns.NP_BAR_ONLY or (classPowerFormReq ~= nil and GetShapeshiftFormID() ~= classPowerFormReq)
+    return ns.NP_BAR_ONLY or (classPowerFormReq ~= nil and EllesmereUI.ShapeshiftFormID() ~= classPowerFormReq)
 end
 
 local function NothingShown()
@@ -736,6 +738,16 @@ local function UpdateClassPowerOnPlate(plate)
         end
     end
 
+    local pointX, pointY
+    if plate._npIndependentPositions then
+        local parent, relative, x, y, point, u, v = ns.NP_ElementPositions.Anchors.ClassPowerAnchor(plate)
+        if parent then
+            anchorFrame, anchorRelPoint, anchorPoint = parent, relative, point
+            cpXOff, cpYOff = x, y * yDir
+            pointX, pointY = u, v
+        end
+    end
+
     -- Bar-type resource (Brewmaster Stagger): single StatusBar instead of pips
     if classPowerType == "BREWMASTER_STAGGER" then
         -- Hide all pips
@@ -1007,13 +1019,18 @@ local function UpdateClassPowerOnPlate(plate)
 
     local emptyCol = ns.GetClassPowerEmptyColor()
 
-    local leftAnchor = (anchorPoint == "BOTTOM") and "BOTTOMLEFT" or "TOPLEFT"
+    local leftAnchor = yDir == 1 and "BOTTOMLEFT" or "TOPLEFT"
 
     -- Energy bar: "inner" sits against the health bar and pushes the pips outward.
     local eShown, ePT = ns.CP_EnergyBarActive()
     local eInner = eShown and ns.GetClassPowerEnergyAnchor() == "inner"
     local eH = eShown and math.max(1, math.floor(ns.GetClassPowerEnergyHeight() / onePx + 0.5)) * onePx or 0
     local eGap = math.max(scaledGap, onePx)
+    if pointX then
+        -- Convert the selected point of the whole pip row to its native edge.
+        cpXOff = cpXOff + halfGroup - (pointX + 0.5) * groupW
+        cpYOff = cpYOff - (pointY + 0.5 * yDir) * scaledH * yDir - (eInner and (eH + eGap) or 0)
+    end
     local pipY = yDir * (cpYOff + (eInner and (eH + eGap) or 0))
 
     -- Engine-owned warrior charge fill: size and anchor the shared overlay
@@ -1291,7 +1308,7 @@ GetClassPowerTopPush = function(plate)
     if ns.GetClassPowerPos() ~= "top" then return 0 end
     if not plate or not plate.unit or not UnitIsUnit(plate.unit, "target") then return 0 end
     local cpScale = ns.GetClassPowerScale()
-    local cpYOff = ns.GetClassPowerYOffset()
+    local cpYOff = GetNativeClassPowerYOffset()
     local eOn = ns.CP_EnergyBarActive()
     -- Bar on without pips: 0 in a form with no bar, the bar alone for a warrior,
     -- the cat-form stack for a bear.
@@ -1609,6 +1626,7 @@ ApplyClassPowerSetting = function()
     end
 end
 ns.ApplyClassPowerSetting = ApplyClassPowerSetting
+ns.NP_UpdateClassPowerOnPlate = UpdateClassPowerOnPlate
 ns.RefreshClassPower = RefreshClassPowerFull
 local function DarkenColor(r, g, b, factor)
     factor = factor or 0.60
