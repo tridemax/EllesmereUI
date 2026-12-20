@@ -162,6 +162,41 @@ local function DueAll()
     end
 end
 
+-- Whether the icon holds a bar's claim (fd._cdmAnchor, stamped by LayoutCDMBar)
+-- and whether it stands there now. Blizzard's own layout of its viewer moves a
+-- claimed item into the viewer's grid until DecorateFrame's SetPoint hook
+-- restores the claim (RestoreViewerAnchors, a frame or so later): a rect read
+-- in between is the grid's, and a twin placed by it drew the glow there.
+local function AnchorState(icon)
+    local fds = ns._hookFrameData
+    local fd = fds and fds[icon]
+    local a = fd and fd._cdmAnchor
+    if not a then return false, false end
+    local n = icon:GetNumPoints()
+    if n == 0 then return true, false end
+    for i = 1, n do
+        local _, rel = icon:GetPoint(i)
+        if rel ~= a[2] then return true, false end
+    end
+    return true, true
+end
+
+-- The icon's own moves (Blizzard's grid, the claim's restore, our layout) all
+-- go through SetPoint: the twin is placed again one coalesced frame later, so
+-- it ends where the icon ends. Hooked once per item (items are pooled).
+local iconFollowed = setmetatable({}, { __mode = "k" })
+
+local function OnIconMoved(icon)
+    local rec = recs[icon]
+    if rec and rec.container then Due(rec) end
+end
+
+local function FollowIcon(icon)
+    if iconFollowed[icon] then return end
+    iconFollowed[icon] = true
+    hooksecurefunc(icon, "SetPoint", OnIconMoved)
+end
+
 -- Size the glow and its gate for the icon's laid-out size and (re)start the glow
 -- in the icon's resolved Buff Glow look. Only inside the button's creation window
 -- or while auras are not restricted (the button's subtree refuses our calls).
@@ -371,6 +406,7 @@ local function Rehome(rec)
     recs[rec.icon] = nil
     recs[to] = rec
     rec.icon = to
+    FollowIcon(to)
     if other then
         -- The item's own record (built in combat, waiting) gives way: one record
         -- stands for the entry, under the item's own settings.
@@ -412,8 +448,14 @@ local function Place(rec)
     local frames = ns.cdmBarFrames
     local barFrame = frames and frames[rec.barKey]
     local a = 0
-    if barFrame and barFrame:IsVisible() and not barFrame._visHidden and icon:GetAlpha() > 0 then
-        local ok, l, b, w, h = pcall(icon.GetRect, icon)
+    -- An icon off every bar stays dark. One away from its claim for the moment
+    -- (Blizzard's grid, AnchorState) keeps the last spot: its rect is not the
+    -- bar's, and the claim's restore places the twin again (FollowIcon).
+    local claimed, atClaim = AnchorState(icon)
+    if claimed and barFrame and barFrame:IsVisible() and not barFrame._visHidden
+       and icon:GetAlpha() > 0 then
+        local ok, l, b, w, h = false, nil, nil, nil, nil
+        if atClaim then ok, l, b, w, h = pcall(icon.GetRect, icon) end
         if ok and not (IsSecret(l) or IsSecret(b) or IsSecret(w) or IsSecret(h))
            and type(l) == "number" and type(b) == "number"
            and type(w) == "number" and type(h) == "number" and w > 0 then
@@ -523,6 +565,7 @@ function ns.StackGlowTwin_Configure(icon, st, changed)
     if not rec then
         rec = { icon = icon }
         recs[icon] = rec
+        FollowIcon(icon)
     end
     if not rec.st then
         nWanted = nWanted + 1
