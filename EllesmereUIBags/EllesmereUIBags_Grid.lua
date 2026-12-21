@@ -1693,12 +1693,14 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                         end
                         catItems = folded or catItems
                     end
-                    local isUserCreated = cat.isUserCreated
+                    -- An empty user-made one keeps its section, unless its own rule
+                    -- (Hide When Empty) takes it out, as in the sidebar
+                    local keepsEmpty = cat.isUserCreated and not ns.DropsWhenEmpty(cat)
                     -- The bag's free slots follow its items; filed into their item
                     -- categories (CategorizeReagents), the section holds none of them
                     local bagEmpties = cat.isReagentBag and not EUI_CategoryManager:CategorizeReagents()
                         and ReagentEmpties() or nil
-                    RenderSection(cat.name, catItems, isUserCreated, cat.isPinned, cat.isRecent, ci, true,
+                    RenderSection(cat.name, catItems, keepsEmpty, cat.isPinned, cat.isRecent, ci, true,
                         cat.isReagentBag, nil, bagEmpties)
                     if cat.isSetGear then RenderSetSections() end
                 end
