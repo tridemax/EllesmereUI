@@ -120,6 +120,7 @@ local KINDS = {
           return FOLDER, PAGE, "SELF BUFFS", cls == "ROGUE" and "Poisons" or "Weapon Imbues"
       end },
     { key = "forever:magearmor", label = "Mage Armors", nav = Nav("SELF BUFFS", "Mage Armors") },
+    { key = "forever:ankh", label = "Missing Ankh", nav = Nav("SELF BUFFS", "Class Buffs") },
     { prefix = "forever:class_", label = "Class Buffs", nav = Nav("SELF BUFFS", "Class Buffs") },
     { key = "forever:huntertracking", label = "Target Tracking", nav = Nav("SELF BUFFS", "Class Buffs") },
     { key = "forever:huntersmark", label = "Hunter's Mark", nav = Nav("SELF BUFFS", "Class Buffs") },

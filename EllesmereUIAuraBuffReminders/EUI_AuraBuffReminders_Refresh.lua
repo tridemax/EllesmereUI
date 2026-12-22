@@ -1249,6 +1249,20 @@ function EABR.FvCenserOwned()
     return owned
 end
 
+function EABR.FvAnkhInBags()
+    return (C_Item.GetItemCount(EABR.ANKH_ITEM) or 0) > 0
+end
+
+-- Read this in a pass: counted once, then kept current by EABR.FvSyncAnkhWatch.
+function EABR.FvAnkhOwned()
+    local owned = EABR._fvAnkhOwned
+    if owned == nil then
+        owned = EABR.FvAnkhInBags()
+        EABR._fvAnkhOwned = owned
+    end
+    return owned
+end
+
 -- Item ID, stat bonus, and aura spell ID, strongest first; an item that gives two
 -- stats is listed under both. Checked against the game's item and spell effect
 -- tables for WoW Forever 1.60.1.71037. Elixir of the Owl (item 250337, aura 1250940,
@@ -1889,7 +1903,8 @@ end
 -- Censer's Magical Awareness (in dungeons, while a censer is in the bags:
 -- EABR.FvCenserOwned), Well Fed (any food
 -- buff: the shared Well Fed name, or one of EABR.FOOD_BUFFS), the gathering
--- and Find Treasure trackers, a Mage's armors (EABR.CollectMageArmor), the
+-- and Find Treasure trackers, a Mage's armors (EABR.CollectMageArmor), a
+-- Shaman's missing Ankh (EABR.FvAnkhOwned), the
 -- class buffs (EABR.CollectClassBuffs), the weapon buffs
 -- (EABR.CollectForeverWeapons), the Scrolls and Elixirs and the Elixirs
 -- reminders (statReminderGroups: the ticked stats of the class, while an item
@@ -1907,14 +1922,14 @@ end
 -- or uses the item; presence goes through PlayerHasAuraByID. Hunter target
 -- tracking is a visual-only combat reminder; every other reminder here is
 -- out of combat. Camp Benefits, the Sleeping Bag, Well Fed, the mage armors,
--- the class buffs, the trackers and the custom consumables nothing in PvP
+-- the Ankh, the class buffs, the trackers and the custom consumables nothing in PvP
 -- either. The one-slot id
 -- table, the cached families, the kept minimap answer and the dismiss-key memo
 -- keep the pass allocation-free; the weapon pass reads the game's enchant
 -- lists, a table per weapon. Two sections, each gated by its own Where to
 -- Show: Self Buffs (fo.selfWhereToShow: the trackers, Mage Armors, class
 -- buffs, Weapon Imbues for a class that has one, hunter Target Tracking,
--- spell groups and custom spells, each entry marked fvSelf, which picks the
+-- the Ankh, spell groups and custom spells, each entry marked fvSelf, which picks the
 -- Self Buffs sound in ResolveReminderSound) and Consumables (fo.whereToShow:
 -- the rest, Weapon Stones and Oils included). Refresh then orders them like
 -- retail (EABR.FvOrder): self buffs, elixirs, stones and oils, flask, rest, food.
@@ -2037,6 +2052,9 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
     EABR.FvSyncSleepBagWatch(wantBag and not sleepBag and not EABR._fvMaxLevel
         and not bagListen or false)
     EABR.FvSyncCenserWatch(censerMissing and not censer and not bagListen or false)
+    local wantAnkh = selfShows and fo.ankh == true and not inPvP and GetPlayerClass() == "SHAMAN"
+        and Known(EABR.REINCARNATION) or false
+    EABR.FvSyncAnkhWatch(wantAnkh)
     EABR.FvSyncBagEvent(bagListen)
     local anyShows = selfShows or itemShows
     local pickerEnabled = anyShows and PickerEnabled() or false
@@ -2191,6 +2209,15 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
     end
     if selfShows and fo.mageArmor and open and GetPlayerClass() == "MAGE" then
         EABR.CollectMageArmor(missing, auraLock, ids)
+    end
+    if wantAnkh and not EABR.FvAnkhOwned() then
+        local e = AcquireEntry()
+        e.mode = "texture"; e.tooltipItem = EABR.ANKH_ITEM
+        e.texture = C_Item.GetItemIconByID(EABR.ANKH_ITEM) or Tex(EABR.REINCARNATION)
+        e.label = EllesmereUI.L("Ankh")
+        e.desaturated = true
+        e.cat = "forever"; e.dismissKey = "forever:ankh"; e.fvSelf = true
+        missing[#missing+1] = e
     end
     local watchPet = selfShows and fo.demonicSacrifice and open and GetPlayerClass() == "WARLOCK"
         and Known(EABR.DEMONIC_SACRIFICE) or false
@@ -2495,6 +2522,7 @@ function EABR.FvStandDown(keepSleepProgress)
     EABR.FvSyncBagEvent(false)
     EABR.FvSyncSleepBagWatch(false)
     EABR.FvSyncCenserWatch(false)
+    EABR.FvSyncAnkhWatch(false)
     EABR.FvSyncCustomRosterEvent(false)
     EABR.FvClearCustomItemPending()
     EABR._fvCenser = nil

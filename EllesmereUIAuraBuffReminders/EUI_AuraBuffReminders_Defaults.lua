@@ -236,6 +236,7 @@ if EABR.FOREVER then
         wellFedShowBelow = 0, -- minutes before the food buff runs out at which it also shows; 0 = off
         wellFedHideNoItem = false, -- Hide Well Fed when you carry no usable food
         mageArmor = false,  -- Mage armor reminder (Mage); opt-in, it shows while no Frost/Ice/Mage Armor rank is up
+        ankh = false,       -- Missing Ankh reminder (Shaman); opt-in, needs Reincarnation
         demonicSacrifice = false,  -- Demonic Sacrifice reminder (Warlock talent); opt-in, demon in sacrificeDemon (nil = Auto)
         weapon = false,
         weaponLowRank = false,

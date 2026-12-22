@@ -699,11 +699,11 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
                 EABR.ReevaluateOwnOtherAuraTracking()
             end)
         else
-            -- The minimap's trackers, the Sleeping Bag and the Arcane Censer
-            -- are read afresh after a loading screen.
+            -- The minimap's trackers, the Sleeping Bag, the Arcane Censer and
+            -- the Ankh are read afresh after a loading screen.
             EABR._fvTrackDirty = true
             if EABR._fvHunterTrackingEvents then EABR._fvHunterMatchMask = nil end
-            EABR._fvSleepBag, EABR._fvCenser = nil, nil
+            EABR._fvSleepBag, EABR._fvCenser, EABR._fvAnkhOwned = nil, nil, nil
             local guid = EllesmereUI.CharGUID()
             local saved = guid and EllesmereUI.CharData("sleepingBagProgress")
             if saved then
@@ -1070,10 +1070,11 @@ if EABR.FOREVER then
     -- owned and the shared bag listener above is off: one frame, one item
     -- count per watched item per bag change until it shows up, which marks it
     -- owned and wakes the reminder; that listener takes over from there
-    -- (EABR.FvSleepingBagOwned, EABR.FvCenserOwned).
+    -- (EABR.FvSleepingBagOwned, EABR.FvCenserOwned). The Ankh watch stays on
+    -- once one is owned, to hear the last one leave the bags.
     local arrivalWatch
     local function SyncArrivalWatch()
-        if EABR._fvSleepWatch or EABR._fvCenserWatch then
+        if EABR._fvSleepWatch or EABR._fvCenserWatch or EABR._fvAnkhWatch then
             if not arrivalWatch then
                 arrivalWatch = CreateFrame("Frame")
                 arrivalWatch:SetScript("OnEvent", function()
@@ -1084,6 +1085,10 @@ if EABR.FOREVER then
                     local censer = EABR._fvCenserWatch and EABR.FvCenserInBags()
                     if censer then
                         EABR._fvCenser, EABR._fvCenserWatch, came = censer, false, true
+                    end
+                    if EABR._fvAnkhWatch then
+                        local owned = EABR.FvAnkhInBags()
+                        if owned ~= EABR._fvAnkhOwned then EABR._fvAnkhOwned, came = owned, true end
                     end
                     if came then
                         SyncArrivalWatch()
@@ -1104,6 +1109,13 @@ if EABR.FOREVER then
     function EABR.FvSyncCenserWatch(want)
         if want == (EABR._fvCenserWatch or false) then return end
         EABR._fvCenserWatch = want
+        SyncArrivalWatch()
+    end
+
+    function EABR.FvSyncAnkhWatch(want)
+        if want == (EABR._fvAnkhWatch or false) then return end
+        EABR._fvAnkhWatch = want
+        EABR._fvAnkhOwned = nil
         SyncArrivalWatch()
     end
 

@@ -2569,6 +2569,9 @@ initFrame:SetScript("OnEvent", function(self)
                         tooltip = "In combat, matches your target's creature type." }
                     items[#items + 1] = { key = "huntersMark", label = _G._EABR_SpellName(1130, "Hunter's Mark"),
                         tooltip = "Only out of combat." }
+                elseif class == "SHAMAN" then
+                    items[#items + 1] = { key = "ankh", label = "Missing Ankh",
+                        tooltip = "Shows while you know Reincarnation and carry no Ankh for it." }
                 end
                 local rgn = selfRegions[classIdx]
                 if not EllesmereUI._prebuilding then
@@ -2579,6 +2582,7 @@ initFrame:SetScript("OnEvent", function(self)
                             local f = FDB()
                             if key == "hunterTracking" then return f and f.hunterTracking == true end
                             if key == "huntersMark" then return f and f.huntersMark == true end
+                            if key == "ankh" then return f and f.ankh == true end
                             return isOn(byKey[key], f and f.classBuffPicks)
                         end,
                         function(key, v)
@@ -2587,6 +2591,8 @@ initFrame:SetScript("OnEvent", function(self)
                                 f.hunterTracking = v and true or false
                             elseif key == "huntersMark" then
                                 f.huntersMark = v and true or false
+                            elseif key == "ankh" then
+                                f.ankh = v and true or false
                             else
                                 f.classBuffPicks = f.classBuffPicks or {}
                                 f.classBuffPicks[key] = v and true or false

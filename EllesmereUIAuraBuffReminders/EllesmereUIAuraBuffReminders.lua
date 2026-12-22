@@ -14,8 +14,8 @@ local EABR = EllesmereUI.Lite.NewAddon("EllesmereUIAuraBuffReminders")
 -- WoW Forever runs a reduced module: the Raid Buffs section over that client's
 -- own buffs (EABR.CollectForeverRaidBuffs) and two Forever-only sections, Self
 -- Buffs (Mage Armors, class buffs, weapon imbues, gathering tracking, Find
--- Treasure, hunter Target Tracking, custom spell IDs and spell groups) and
--- Consumables (the Camp Benefits campfire buff,
+-- Treasure, hunter Target Tracking, shaman Missing Ankh, custom spell IDs and
+-- spell groups) and Consumables (the Camp Benefits campfire buff,
 -- the Sleeping Bag's Well-Rested buff, the Arcane Censer's Magical Awareness,
 -- Well Fed, scrolls and elixirs, weapon stones and oils), both collected by
 -- EABR.CollectForever, with every other retail collector, its events and its
@@ -39,6 +39,9 @@ EABR.ARCANE_CENSER_BUFF = 1297774
 -- trackers. Find Treasure (Dwarf) is no aura and stacks with any of them.
 EABR.GATHER_TRACKING = { 2383, 2580 }
 EABR.FIND_TREASURE = 2481
+-- The passive in the spellbook (21169 is the resurrection it casts).
+EABR.REINCARNATION = 20608
+EABR.ANKH_ITEM = 17030
 EABR.WELL_FED = 19705
 -- Food buffs not named Well Fed (Grilled Squid, Nightfin Soup, Runn Tum Tuber Surprise,
 -- Dirge's Chops, Blessed Sunfruit and its juice): counted by ID, since their names are
